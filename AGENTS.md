@@ -20,7 +20,7 @@ Short version of the rules:
 - On the board or VM: say what each command does and whether it changes state; runtime changes
   only, never the image unless asked.
 - Changes to harry itself (`packages/services/display_safety/framework`) only with the owner's OK.
-- No AI attribution in commits; never push without asking.
+- Never push without asking.
 
 The design is in this repository: `design/` (the panel's patches, `build.sh`, the designer's export
 in `source/`, the app's own weather pictures); `design/build.sh --dcf` builds
@@ -44,6 +44,7 @@ design. After a design build give the user the full path of the built `.fig`. Th
 
 A change lands through its own branch, a review by another agent and the user's word
 (`vendor/sdv-everyware/everyware/AGENTS.md`, "How a change lands"; `scripts/feature.sh` there).
-The hooks in `scripts/git-hooks/` refuse a commit on `main`, by another author, with something
-private in it or with an AI attribution (`vendor/sdv-everyware/everyware/scripts/setup-agents.sh`
+The hooks in `scripts/git-hooks/` refuse a commit on `main`, by an author other than the one set in
+the repository (or with none set there), with something private in it, or with a message
+that the person's own file `~/.config/everyware/commit-words` refuses (`vendor/sdv-everyware/everyware/scripts/setup-agents.sh`
 installs them).
