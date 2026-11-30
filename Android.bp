@@ -134,3 +134,29 @@ filegroup {
         ":__subpackages__",
     ],
 }
+
+// The looks (README.md, Looks): each one's design, for the APEX (apex/), which installs it in the
+// look's directory beside the panel's own.
+filegroup {
+    name: "smarthome_app_look_poster_dcf",
+    srcs: ["data/looks/poster/smarthome.dcf"],
+    visibility: [":__subpackages__"],
+}
+
+filegroup {
+    name: "smarthome_app_look_retro_dcf",
+    srcs: ["data/looks/retro/smarthome.dcf"],
+    visibility: [":__subpackages__"],
+}
+
+filegroup {
+    name: "smarthome_app_look_terminal_dcf",
+    srcs: ["data/looks/terminal/smarthome.dcf"],
+    visibility: [":__subpackages__"],
+}
+
+filegroup {
+    name: "smarthome_app_look_window_dcf",
+    srcs: ["data/looks/window/smarthome.dcf"],
+    visibility: [":__subpackages__"],
+}
