@@ -35,10 +35,13 @@ rust_binary {
     crate_root: "src/main.rs",
     srcs: [
         "data/*.otf",
+        "data/*.ttf",
     ],
     rustlibs: [
         "libclap",
         "libcustomizations",
+        // the document's types: the loader that takes a look's document (config.rs)
+        "libdc_bundle",
         // --wayland-zones: the Wayland bridge that shows other harry processes in zone
         // nodes (har-gl-context/src/wayland_bridge)
         "libhar_gl_context",
@@ -130,4 +133,30 @@ filegroup {
         // the APEX (apex/) installs it as its design
         ":__subpackages__",
     ],
+}
+
+// The looks (README.md, Looks): each one's design, for the APEX (apex/), which installs it in the
+// look's directory beside the panel's own.
+filegroup {
+    name: "smarthome_app_look_poster_dcf",
+    srcs: ["data/looks/poster/smarthome.dcf"],
+    visibility: [":__subpackages__"],
+}
+
+filegroup {
+    name: "smarthome_app_look_retro_dcf",
+    srcs: ["data/looks/retro/smarthome.dcf"],
+    visibility: [":__subpackages__"],
+}
+
+filegroup {
+    name: "smarthome_app_look_terminal_dcf",
+    srcs: ["data/looks/terminal/smarthome.dcf"],
+    visibility: [":__subpackages__"],
+}
+
+filegroup {
+    name: "smarthome_app_look_window_dcf",
+    srcs: ["data/looks/window/smarthome.dcf"],
+    visibility: [":__subpackages__"],
 }
