@@ -187,6 +187,13 @@ const { C, FONT } = helpers;
     if (!label) throw new Error('Camera identity: the caption "Camera · No motion detected" not found');
     setText(label, 'Camera');
     log('Camera identity: "Camera · No motion detected" -> "Camera"');
+    // where the camera is: the clip the image shows is a lake with a lawn, not the designer's
+    // living room
+    const texts = kids(key(identity.guid)).filter(n => n.type === 'TEXT');
+    const place = texts.find(n => n.textData.characters === 'Living room');
+    if (!place) throw new Error(`Camera identity: the place "Living room" not found among ${JSON.stringify(texts.map(n => n.textData.characters))}`);
+    setText(place, 'Backyard');
+    log('Camera identity: "Living room" -> "Backyard"');
   }
   slotInto(find('Light control', 'Light switch'), '#entryway/light', v('#toggle', 'state=default'));
   rename('Light identity', 'State', '#entryway/state');

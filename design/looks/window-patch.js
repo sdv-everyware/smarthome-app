@@ -44,7 +44,7 @@ module.exports = function (msg, helpers) {
   rect(live, 'Dot', 0, 14, 12, 12, ACCENT, 6);
   text(live, 'Live', 26, 0, 84, 40, 'LIVE', 20, F.semibold, INK, 'LEFT', 'CENTER', one);
   text(tap, '#camera/offline', 16, 20, 110, 40, 'OFFLINE', 20, F.semibold, INK, 'LEFT', 'CENTER', one);
-  text(tap, 'Camera name', 136, 20, 400, 40, 'Living room camera', 20, F.regular, INK, 'LEFT', 'CENTER', one);
+  text(tap, 'Camera name', 136, 20, 400, 40, 'Backyard camera', 20, F.regular, INK, 'LEFT', 'CENTER', one);
   const wifi = V.wifi(), set = V.settings();
   slot(root, '#settings', 1920 - 56 - set.size.x, 24, set);
   slot(root, '#status/wifi', 1920 - 56 - set.size.x - 12 - wifi.size.x, 24 + (set.size.y - wifi.size.y) / 2, wifi);

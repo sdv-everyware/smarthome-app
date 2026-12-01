@@ -117,7 +117,7 @@ module.exports = function (msg, helpers) {
 
   // ---- Camera: the picture is the camera's zone, a tap on it opens the full view
   {
-    const W = 760, H = 432, c = win(640, 556, W, H, 'Camera - Living room');
+    const W = 760, H = 432, c = win(640, 556, W, H, 'Camera - Backyard');
     const d = frame(c, 'Picture', 6, 2, W - 24, H - 72, Object.assign(fill(BLACK), { frameMaskDisabled: false }));
     frame(d, '#camera/feed', 0, 0, W - 24, H - 72, Object.assign(fill([0.114, 0.153, 0.2]), { frameMaskDisabled: false }));
     text(d, '#camera/offline', 0, (H - 72) / 2 - 20, W - 24, 40, 'Camera offline', 24, F.semibold, WHITE, 'CENTER', 'CENTER', one);
