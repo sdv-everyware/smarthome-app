@@ -55,7 +55,7 @@ module.exports = function (msg, helpers) {
   row(1, '#bedroom/header', 'BEDROOM', 'LIGHTS', '#bedroom/level', '65%');
   row(2, '#office/header', 'OFFICE', 'FAN', '#office/state', 'On · Low');
   row(3, null, 'FRONT DOOR', 'LOCK', 'Door state', 'Locked');
-  row(4, '#camera/tap', 'CAMERA', 'LIVING ROOM', [['#camera/live', 'Live', true], ['#camera/offline', 'Offline', false]]);
+  row(4, '#camera/tap', 'CAMERA', 'BACKYARD', [['#camera/live', 'Live', true], ['#camera/offline', 'Offline', false]]);
 
   // ---- the prompt
   t(root, 'Prompt', 72, 984, '>', 40, C.ink);

@@ -1,7 +1,7 @@
 # smarthome-app
 
 The smart home panel on harry (1920 x 1080): the time and the weather, the rooms as tiles (the
-lights, a dimmer, the fan, the climate), the camera (a still every few seconds in its tile, live
+lights, a dimmer, the fan, the climate), the camera (a still every few seconds or the stream in its tile, live
 over the whole screen from its open button; drawn by the camera-app process into two zones,
 `src/camera.rs`), the intercom, the front door, the agenda (a tap on an event shows its details at
 the right, with a QR code of its meeting and of its place for the phone (the host the phone will

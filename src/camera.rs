@@ -11,8 +11,9 @@
 // limitations under the License.
 
 //! The panel's camera: a process of its own (camera-app, utils/camera-app) draws the camera
-//! into two zones, the tile's #camera/feed (ZONE_TILE: a still every few seconds) and the full
-//! view's #camera-view/picture (ZONE_LIVE: live video while the view is open). This module is
+//! into two zones, the tile's #camera/feed (ZONE_TILE: a still every few seconds, or the
+//! stream) and the full view's #camera-view/picture (ZONE_LIVE: live video while the view is
+//! open). This module is
 //! the view's state and the panel's end of camera-app's control socket:
 //!
 //! ```text

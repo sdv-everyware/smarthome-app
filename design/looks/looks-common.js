@@ -118,7 +118,7 @@ module.exports = function (msg, { key, C, FONT, authoring }, tag, opts) {
     A.rect(live, 'bg', 0, 0, 72, 32, [0.1255, 0.1608, 0.1333], 16, { opacity: 0.65 });
     A.ellipse(live, 'Live lamp', 14, 13, 6, 6, [0.9216, 0.8314, 0.6471]);
     text(live, 'State', 28, 8, 40, 16, 'LIVE', 13, F.semibold, WHITE);
-    text(view, 'Room', 128, 36, 600, 40, 'Living room', 28, F.semibold, WHITE, 'LEFT', 'CENTER');
+    text(view, 'Room', 128, 36, 600, 40, 'Backyard', 28, F.semibold, WHITE, 'LEFT', 'CENTER');
     const close = variant('#icon-button', 'kind=scrim, state=default, icon=x, size=regular');
     slot(view, '#camera-view/close', 1920 - 40 - close.size.x, (112 - close.size.y) / 2, close);
   };
