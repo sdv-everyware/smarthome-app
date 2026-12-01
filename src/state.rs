@@ -154,7 +154,7 @@ impl ListHeights {
 /// The screens behind the header's tabs, in the tabs' order: the label and the screen's node.
 pub const SCREENS: [(&str, &str); 3] = [("Overview", "#overview"), ("Rooms", "#rooms"), ("Automations", "#automations")];
 /// How the screens change on a tap on a tab (ui-lib screens.rs).
-pub const SCREEN_EFFECT: Effect = Effect::Fade;
+pub const SCREEN_EFFECT: Effect = Effect::Slide;
 
 /// The screen, for the sheets' geometry (ui-lib sheet.rs).
 pub const SCREEN: (f32, f32) = (1920.0, 1080.0);
