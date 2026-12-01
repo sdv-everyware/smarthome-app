@@ -11,8 +11,9 @@
 // limitations under the License.
 
 //! The panel's camera: a process of its own (camera-app, utils/camera-app) draws the camera
-//! into two zones, the tile's #camera/feed (ZONE_TILE: a still every few seconds) and the full
-//! view's #camera-view/picture (ZONE_LIVE: live video while the view is open). This module is
+//! into two zones, the tile's #camera/feed (ZONE_TILE: a still every few seconds, or the
+//! stream) and the full view's #camera-view/picture (ZONE_LIVE: live video while the view is
+//! open). This module is
 //! the view's state and the panel's end of camera-app's control socket:
 //!
 //! ```text
@@ -104,6 +105,9 @@ pub struct CameraView {
     due: Option<Instant>,
     /// The live zone is shown (the view rested on the screen since it opened).
     zone: bool,
+    /// The design shows the camera live on its screen (it has the node #camera/live-feed, as
+    /// a look whose background the camera is): the camera app stays in live video.
+    pub always_live: bool,
 }
 
 /// What `settle` found played out.
@@ -123,6 +127,7 @@ impl Default for CameraView {
             link: Link::default(),
             due: None,
             zone: false,
+            always_live: false,
         }
     }
 }

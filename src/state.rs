@@ -2,6 +2,7 @@
  * smarthome-app: application state. Only the reducer thread changes it (actions.rs).
  */
 
+use std::time::Instant;
 use everyware_ui::button::{Button, ButtonKind, Icon, IconButton, IconButtonKind};
 use everyware_ui::dropdown::Dropdown;
 use everyware_ui::dock::KeyboardDock;
@@ -81,15 +82,33 @@ impl State {
     /// design's sizes.
     pub fn new(sizes: Sizes) -> Self {
         let prefs = PrefsSheet { about: about(), timezone: system_time_zone(), ..Default::default() };
-        let heights = ListHeights::of(&sizes);
-        let mut state = State { prefs, sizes, heights, tabs: Tabs::new(SCREENS.map(|(label, _)| label)), ..Default::default() };
+        let mut state = State { prefs, tabs: Tabs::new(SCREENS.map(|(label, _)| label)), ..Default::default() };
         #[cfg(browser)]
         {
             state.panel = Sheet::new(PANEL_LAYOUT);
         }
-        state.agenda = crate::agenda_card::AgendaCard::new(heights.agenda, heights.event_body, agenda_measure(), crate::zones::time_zone);
-        state.prefs.build_zones(heights.zones);
+        state.agenda = crate::agenda_card::AgendaCard::new(0.0, 0.0, agenda_measure(), crate::zones::time_zone);
+        state.set_design(sizes);
         state
+    }
+
+    /// Takes a design's sizes: at the start, and when the look changes while the panel runs
+    /// (config.rs change_look). What the state holds of the house stays; what is as high as
+    /// the design draws it starts over at that height.
+    pub fn set_design(&mut self, sizes: Sizes) {
+        let heights = ListHeights::of(&sizes);
+        (self.sizes, self.heights) = (sizes, heights);
+        self.agenda.resize(heights.agenda, heights.event_body, &self.prefs.timezone, self.prefs.hour24.value, jiff::Timestamp::now());
+        self.prefs.resize_zones(heights.zones);
+        // a design with the camera live on its screen: the camera app stays in live video;
+        // without it the camera is back to stills, unless its full view is open
+        let live = self.sizes.frame("#camera/live-feed").is_some();
+        if live != self.camera.always_live {
+            self.camera.always_live = live;
+            if live || !self.camera.is_open() {
+                crate::camera::set_live(live);
+            }
+        }
     }
 }
 
@@ -205,6 +224,8 @@ pub struct PrefsSheet {
     pub units: Segmented,
     /// The Wi-Fi row (#prefs/wifi): opens the Wi-Fi sheet.
     pub wifi_row: Pressable,
+    /// The look's row (#prefs/look): a tap takes the next look (config.rs Looks).
+    pub look_row: Pressable,
     /// What the panel is (#prefs/about), read once at the start (about()).
     pub about: String,
     /// The settings groups that came from user_preferences, by name, with their ids: a change
@@ -226,6 +247,7 @@ impl Default for PrefsSheet {
             hour24: Toggle::new(true),
             units: Segmented::new(["°C", "°F"]),
             wifi_row: Pressable::default(),
+            look_row: Pressable::default(),
             about: String::new(),
             groups: Default::default(),
         }
@@ -266,6 +288,15 @@ impl PrefsSheet {
     /// RB3), which cut the slide's start off.
     pub fn build_zones(&mut self, height: f32) {
         self.zones = crate::zones::zones();
+        self.zone_list = ListView::new(zone_rows(&self.zones), height, ZONE_PITCH);
+        self.mark_zone();
+    }
+
+    /// Another design: the list as high as that one draws it, with the zones read before.
+    pub fn resize_zones(&mut self, height: f32) {
+        if self.zones.list.is_empty() {
+            return self.build_zones(height);
+        }
         self.zone_list = ListView::new(zone_rows(&self.zones), height, ZONE_PITCH);
         self.mark_zone();
     }
@@ -730,6 +761,13 @@ pub struct DeviceSheet {
     /// The buttons (slots #device/close, #device/more).
     pub close: IconButton,
     pub more: Button,
+    /// The pencil (slot #device/edit): the name becomes a field.
+    pub edit: IconButton,
+    /// The name is being changed: the content shows its variant with the field.
+    pub renaming: bool,
+    /// The field the name is typed into (slot #device/name), in a form of its own for the
+    /// screen's keyboard (ui-lib). Only its field is used: the sheet is `container`.
+    pub rename: Form,
 }
 
 impl Default for DeviceSheet {
@@ -743,9 +781,15 @@ impl Default for DeviceSheet {
             info_list: ListView::new([], 0.0, DEVICE_ROW_PITCH),
             close: IconButton::new(IconButtonKind::Tonal, Icon::Close),
             more: Button::new(ButtonKind::Ghost, "Show more"),
+            edit: IconButton::new(IconButtonKind::Tonal, Icon::Pencil),
+            renaming: false,
+            rename: Form::new(DEVICE_LAYOUT, [(DEVICE_NAME, InputField::new("Name", ""))]),
         }
     }
 }
+
+/// The slot of the field a device's name is typed into.
+pub const DEVICE_NAME: &str = "#device/name";
 
 /// A label and its value as a row of the sheet's lists.
 fn value_row((label, value): &(String, String)) -> ListItem {
@@ -774,6 +818,37 @@ impl DeviceSheet {
         self.state_list.set_rows(self.view.state_rows.iter().map(value_row));
         let diagnostics = if self.diagnostics { self.view.diagnostic_rows.as_slice() } else { &[] };
         self.info_list.set_rows(self.view.info_rows.iter().chain(diagnostics).map(value_row));
+    }
+
+    /// The content's variant: the name as a text with the pencil, or as the field.
+    pub fn content_variant(&self) -> String {
+        if self.renaming { "state=rename" } else { "state=default" }.to_string()
+    }
+
+    /// The field the name is typed into.
+    pub fn name_field(&self) -> &InputField {
+        self.rename.field(0)
+    }
+
+    /// The name becomes a field with the name in it and the focus: the keyboard opens.
+    pub fn start_rename(&mut self, now: Instant) {
+        self.renaming = true;
+        let field = self.rename.field_mut(0);
+        field.text = self.view.name.clone();
+        field.error = None;
+        self.rename.focus(0, now);
+    }
+
+    /// Back to the name as a text; what was typed is dropped. The keyboard closes.
+    pub fn end_rename(&mut self) {
+        self.renaming = false;
+        self.rename.blur();
+    }
+
+    /// Closes the sheet, and a rename with it.
+    pub fn close(&mut self) {
+        self.end_rename();
+        self.container.close();
     }
 
     /// "Show more" adds the diagnostics to the Device list, "Show less" takes them away.

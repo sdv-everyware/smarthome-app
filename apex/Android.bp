@@ -21,6 +21,11 @@ apex {
     prebuilts: [
         "com.everyware.smarthome.init.rc",
         "com.everyware.smarthome.dcf",
+        // the looks the settings offer (README.md, Looks)
+        "com.everyware.smarthome.look.poster.dcf",
+        "com.everyware.smarthome.look.retro.dcf",
+        "com.everyware.smarthome.look.terminal.dcf",
+        "com.everyware.smarthome.look.window.dcf",
         // the screen link it serves (com.everyware.screen.IScreenLink/default)
         "com.everyware.smarthome.vintf",
     ],
@@ -73,5 +78,55 @@ prebuilt_etc {
     src: ":smarthome_app_dcf",
     filename: "smarthome.dcf",
     sub_dir: "smarthome",
+    installable: false,
+}
+
+// The looks: each one's design in its own directory under the panel's (src/config.rs, Looks:
+// <data_path>/looks/<name>/smarthome.dcf). The same Library and glyphs as the panel's own.
+prebuilt_etc {
+    name: "com.everyware.smarthome.look.poster.dcf",
+    licenses: [
+        "Android-Apache-2.0",
+        "everyware_ui_lucide_license",
+    ],
+    src: ":smarthome_app_look_poster_dcf",
+    filename: "smarthome.dcf",
+    sub_dir: "smarthome/looks/poster",
+    installable: false,
+}
+
+prebuilt_etc {
+    name: "com.everyware.smarthome.look.retro.dcf",
+    licenses: [
+        "Android-Apache-2.0",
+        "everyware_ui_lucide_license",
+    ],
+    src: ":smarthome_app_look_retro_dcf",
+    filename: "smarthome.dcf",
+    sub_dir: "smarthome/looks/retro",
+    installable: false,
+}
+
+prebuilt_etc {
+    name: "com.everyware.smarthome.look.terminal.dcf",
+    licenses: [
+        "Android-Apache-2.0",
+        "everyware_ui_lucide_license",
+    ],
+    src: ":smarthome_app_look_terminal_dcf",
+    filename: "smarthome.dcf",
+    sub_dir: "smarthome/looks/terminal",
+    installable: false,
+}
+
+prebuilt_etc {
+    name: "com.everyware.smarthome.look.window.dcf",
+    licenses: [
+        "Android-Apache-2.0",
+        "everyware_ui_lucide_license",
+    ],
+    src: ":smarthome_app_look_window_dcf",
+    filename: "smarthome.dcf",
+    sub_dir: "smarthome/looks/window",
     installable: false,
 }

@@ -90,7 +90,7 @@ module.exports = function patch(msg, helpers) {
   rect(live, 'bg', 0, 0, chip.size.x, chip.size.y, [0.1255, 0.1608, 0.1333], chip.size.y / 2, { opacity: 0.65 });
   A.ellipse(live, 'Live lamp', 14, 14, 6, 6, [0.9216, 0.8314, 0.6471]);
   text(live, 'State', 28, 9, 32, 16, 'LIVE', 13, FONT.semibold, WHITE, 'LEFT', 'TOP', { letterSpacing: { value: 1.1, units: 'PIXELS' } });
-  text(view, 'Room', PAD + chip.size.x + 16, (BAND_H - 40) / 2, 600, 40, 'Living room', 28, FONT.semibold, WHITE, 'LEFT', 'CENTER');
+  text(view, 'Room', PAD + chip.size.x + 16, (BAND_H - 40) / 2, 600, 40, 'Backyard', 28, FONT.semibold, WHITE, 'LEFT', 'CENTER');
   const slot = frame(view, '#camera-view/close', SCREEN_W - PAD - close.size.x, (BAND_H - close.size.y) / 2, close.size.x, close.size.y);
   A.instance(slot, '#camera-view/close/preview', 0, 0, close);
 

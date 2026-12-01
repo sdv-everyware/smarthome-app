@@ -8,6 +8,7 @@ use crate::devices::{DeviceId, Devices, Reported};
 use crate::state::{Dashboard, DeviceSheet, GamePanel, Network, PrefsSheet, PrefsStep, Security, State, Step, WifiSheet, HOUR_CYCLE_24, SETPOINT, STATUS_ENTER, TEMPERATURE, TIMEZONE};
 use user_preferences_api::setting::setting::Value;
 use everyware_catalog::wifi::{WifiCommand, WifiConnect, WifiConnection, WifiNetworks, WifiScan, WifiState};
+use har_platform_api::commlib::api::DocumentSwitch;
 use harry::side_effects::SideEffects;
 use harry::state::StateAction;
 use everyware_ui::{part_of, row_of};
@@ -21,7 +22,7 @@ use everyware_ui::slider::SliderEvent;
 use everyware_ui::toggle::ToggleEvent;
 use everyware_ui::Gesture;
 use everyware_catalog::matter::MatterDevices;
-use everyware_catalog::matter_service::{MatterCommand, MatterMoveToLevel, MatterSetFanMode, MatterSetOnOff, MatterSetSetpoint};
+use everyware_catalog::matter_service::{MatterCommand, MatterMoveToLevel, MatterRename, MatterSetFanMode, MatterSetOnOff, MatterSetSetpoint};
 use everyware_catalog::calendar::Agenda;
 use everyware_catalog::weather::Weather;
 use std::time::Instant;
@@ -62,10 +63,13 @@ pub enum HomeAction {
     Browser(crate::browser::BrowserEvent),
     /// What camera-app said on its control socket (camera.rs).
     Camera(crate::camera::Event),
+    /// The design of this look is read and waits in config.rs (`take_new_look`): the state takes
+    /// its sizes and harry swaps the document.
+    Look(usize),
 }
 
 impl StateAction<State, ()> for HomeAction {
-    fn apply(&self, state: &mut State, _side_effects: &mut Vec<SideEffects<()>>) {
+    fn apply(&self, state: &mut State, side_effects: &mut Vec<SideEffects<()>>) {
         if let HomeAction::Gesture(node, gesture) = self {
             log::debug!("smarthome: gesture {gesture:?} on {node}");
         }
@@ -92,6 +96,16 @@ impl StateAction<State, ()> for HomeAction {
             HomeAction::Camera(event) => {
                 state.camera.link.apply(*event);
                 settle_camera(&mut state.camera);
+            }
+            HomeAction::Look(look) => {
+                // the sizes and the document in one step: the first frame of the new document
+                // is laid out with its own sizes
+                if let Some(new) = crate::config::take_new_look(*look) {
+                    let looks = crate::config::looks();
+                    state.set_design(new.sizes);
+                    looks.set_current(*look);
+                    side_effects.push(SideEffects::SwapDocument(DocumentSwitch { document_id: looks.document_id(*look) }, new.responder));
+                }
             }
             HomeAction::Weather(weather) => state.weather = Some(weather.clone()),
             HomeAction::Agenda(agenda) => state.agenda.set(agenda.clone(), &state.prefs.timezone, state.prefs.hour24.value, jiff::Timestamp::now()),
@@ -139,6 +153,8 @@ impl StateAction<State, ()> for HomeAction {
                 // Settings opens the settings sheet
                 if clicked(&mut state.dash.settings, *gesture) {
                     state.prefs.open();
+                    // the Look row is a tap away: the next look is read meanwhile
+                    crate::config::read_next_look_ahead();
                 }
             }
             HomeAction::Gesture(node, gesture) if node == "#status/game" && crate::config::game() && !state.device.container.is_open() && !state.wifi.form.is_open() => {
@@ -155,8 +171,26 @@ impl StateAction<State, ()> for HomeAction {
                     crate::camera::set_live(true);
                 }
             }
+            HomeAction::Gesture(node, gesture)
+                if node == "#camera/tap" && !state.device.container.is_open() && !state.wifi.form.is_open() =>
+            {
+                // a design without the open button gives the camera a tap target of its own
+                // (a line, a chip): a tap on it opens the full view as the button does
+                if matches!(gesture, Gesture::Up { inside: true, .. }) {
+                    crate::camera::wake_at(state.camera.open(Instant::now()));
+                    crate::camera::set_live(true);
+                }
+            }
             HomeAction::Gesture(node, gesture) if state.device.container.is_open() => {
-                on_device_sheet(&mut state.device, &state.devices, &state.dash, node, *gesture)
+                // the device's control in the sheet is the dashboard's own: the gesture goes
+                // to it under the tile's name
+                if let Some(tile) = tile_control(state.device.device, node) {
+                    if let Some(control) = on_dashboard(&mut state.dash, &tile, *gesture) {
+                        send_control(&mut state.matter_pending, &state.devices, control);
+                    }
+                } else {
+                    on_device_sheet(&mut state.device, &mut state.devices, &state.dash, &mut state.osk, node, *gesture)
+                }
             }
             HomeAction::Gesture(node, gesture) if DeviceId::of_header(node).is_some() => {
                 // a tile's header opens its device's sheet
@@ -190,7 +224,7 @@ impl StateAction<State, ()> for HomeAction {
             }
         }
         // the screen's keyboard follows the focus (every form of the screen, or'ed)
-        state.osk.follow(state.wifi.form.focused().is_some());
+        state.osk.follow(state.wifi.form.focused().is_some() || state.device.rename.focused().is_some());
         // the agenda's rows follow the clock (a new minute), the zone and the clock's format; the
         // event's panel stops waiting for an answer that does not come
         state.agenda.follow(&state.prefs.timezone, state.prefs.hour24.value, jiff::Timestamp::now());
@@ -219,6 +253,7 @@ fn on_prefs(state: &mut State, node: &str, gesture: Gesture) {
     let scrim = node == "#prefs/scrim" && matches!(gesture, Gesture::Up { inside: true, .. });
     if scrim || (node == "#prefs/close" && clicked(&mut prefs.close, gesture)) {
         prefs.sheet.close();
+        crate::config::forget_look_ahead();
         return;
     }
     if prefs.step() == PrefsStep::TimeZone {
@@ -237,10 +272,21 @@ fn on_prefs(state: &mut State, node: &str, gesture: Gesture) {
                 ask(prefs.change(HOUR_CYCLE_24, Value::Bool(on)));
             }
         }
+        "#prefs/look" => {
+            if prefs.look_row.on(gesture) {
+                // the next look is another document: the running panel swaps to it
+                // (config.rs change_look, then HomeAction::Look)
+                match crate::config::looks().next() {
+                    Some(look) => crate::config::change_look(look),
+                    None => log::info!("smarthome: this image has one look"),
+                }
+            }
+        }
         "#prefs/wifi" => {
             if prefs.wifi_row.on(gesture) {
                 // the settings make way for the Wi-Fi sheet, which starts over every time
                 prefs.sheet.close();
+                crate::config::forget_look_ahead();
                 state.wifi = WifiSheet::opened(state.wifi.networks.clone(), state.wifi.state.clone(), state.heights.wifi);
                 screen_binder::send_wifi_command(wifi_scan());
             }
@@ -320,7 +366,7 @@ fn on_camera_view(view: &mut crate::camera::CameraView, node: &str, gesture: Ges
 /// The camera's view after its open or close played: the live zone on, or off with the camera
 /// back to stills.
 fn settle_camera(view: &mut crate::camera::CameraView) {
-    if view.settle(Instant::now()) == Some(crate::camera::Settled::Closed) {
+    if view.settle(Instant::now()) == Some(crate::camera::Settled::Closed) && !view.always_live {
         crate::camera::set_live(false);
     }
 }
@@ -465,6 +511,10 @@ fn on_matter_result(pending: &mut [Option<Instant>; 4], devices: &Devices, resul
     } else {
         log::warn!("smarthome: Matter {} node {:#x} ep{}: {}", result.command, result.node_id, result.endpoint, result.result.error);
     }
+    // a name is not a control: nothing waits for its answer (the name comes with the next report)
+    if result.command == "rename" {
+        return;
+    }
     for (i, b) in devices.bindings.iter().enumerate() {
         if b.is_some_and(|b| b.node_id == result.node_id && b.endpoint == result.endpoint) {
             pending[i] = None;
@@ -541,9 +591,48 @@ fn on_dashboard(d: &mut Dashboard, node: &str, gesture: Gesture) -> Option<Contr
     None
 }
 
+/// The tile's control that a control of the device sheet stands for: `#device/light` is the
+/// Entryway's `#entryway/light`, and so on (a part keeps what follows the slot's name, as the
+/// fan's segments). None for the other nodes and for a control of another device.
+fn tile_control(device: DeviceId, node: &str) -> Option<String> {
+    let pairs: &[(&str, &str)] = match device {
+        DeviceId::Climate => &[("#device/minus", "#climate/minus"), ("#device/plus", "#climate/plus")],
+        DeviceId::Entryway => &[("#device/light", "#entryway/light")],
+        DeviceId::Bedroom => &[("#device/dimmer", "#bedroom/dimmer")],
+        DeviceId::OfficeFan => &[("#device/fan", "#office/fan")],
+    };
+    pairs.iter().find_map(|(sheet, tile)| {
+        let rest = node.strip_prefix(sheet)?;
+        (rest.is_empty() || rest.starts_with('/')).then(|| format!("{tile}{rest}"))
+    })
+}
+
 /// The device sheet while it is open: ✕ and a tap on the scrim close it, "Show more" adds the
-/// diagnostics, the lists scroll; a tap on the card between its parts does nothing.
-fn on_device_sheet(sheet: &mut DeviceSheet, devices: &Devices, dash: &Dashboard, node: &str, gesture: Gesture) {
+/// diagnostics, the lists scroll; a tap on the card between its parts does nothing. The pencil
+/// or a tap on the name makes the name a field: Done on the keyboard gives the device that name,
+/// ✕ or a tap on the scrim drops what was typed and keeps the sheet.
+fn on_device_sheet(sheet: &mut DeviceSheet, devices: &mut Devices, dash: &Dashboard, osk: &mut KeyboardDock, node: &str, gesture: Gesture) {
+    if sheet.renaming {
+        // the form (ui-lib) owns the field and types through the screen's keyboard
+        if let Some(event) = sheet.rename.on(node, gesture, Instant::now(), &mut osk.keyboard) {
+            match event {
+                FormEvent::Edited(_) => {
+                    // no longer than a name may be: what does not fit is not typed
+                    let field = sheet.rename.field_mut(0);
+                    if field.text.len() > crate::devices::NAME_MAX_BYTES {
+                        let mut end = crate::devices::NAME_MAX_BYTES;
+                        while !field.text.is_char_boundary(end) {
+                            end -= 1;
+                        }
+                        field.text.truncate(end);
+                    }
+                }
+                FormEvent::Submitted(_) => rename_device(sheet, devices, dash),
+                FormEvent::Focused(_) => {}
+            }
+            return;
+        }
+    }
     for (list_node, list) in [("#device/state-list", &mut sheet.state_list), ("#device/info-list", &mut sheet.info_list)] {
         if node == list_node || node.strip_prefix(list_node).is_some_and(|rest| rest.starts_with('/')) {
             let row = node.strip_prefix(list_node).and_then(|r| r.strip_prefix('/')).and_then(|r| r.parse().ok());
@@ -554,18 +643,55 @@ fn on_device_sheet(sheet: &mut DeviceSheet, devices: &Devices, dash: &Dashboard,
     match node {
         "#device/close" => {
             if sheet.close.on(gesture) == Some(ButtonEvent::Clicked) {
-                sheet.container.close();
+                if sheet.renaming {
+                    sheet.end_rename();
+                } else {
+                    sheet.close();
+                }
             }
         }
+        "#device/edit" => {
+            if sheet.edit.on(gesture) == Some(ButtonEvent::Clicked) {
+                sheet.start_rename(Instant::now());
+            }
+        }
+        "#device/title" if matches!(gesture, Gesture::Up { inside: true, .. }) && !sheet.renaming => sheet.start_rename(Instant::now()),
         "#device/more" => {
             if sheet.more.on(gesture) == Some(ButtonEvent::Clicked) {
                 sheet.toggle_diagnostics(devices, dash);
             }
         }
         // the scrim takes taps only while the sheet is open (TapTarget in the UI model)
-        "#device/scrim" if matches!(gesture, Gesture::Up { inside: true, .. }) => sheet.container.close(),
+        "#device/scrim" if matches!(gesture, Gesture::Up { inside: true, .. }) => {
+            if sheet.renaming {
+                sheet.end_rename();
+            } else {
+                sheet.close();
+            }
+        }
         _ => {}
     }
+}
+
+/// Done on the keyboard: the device gets the name in the field (an empty one takes its name
+/// away). The screen shows it at once; the Matter bundle keeps it and reports it with the device.
+fn rename_device(sheet: &mut DeviceSheet, devices: &mut Devices, dash: &Dashboard) {
+    use everyware_catalog::matter_service::matter_command::Command;
+    let name = crate::devices::name_of(&sheet.name_field().text);
+    let index = sheet.device.index();
+    devices.names[index] = Some(name.clone()).filter(|n| !n.is_empty());
+    match devices.bindings[index] {
+        Some(b) => {
+            let mut r = MatterRename::new();
+            (r.node_id, r.endpoint, r.name) = (b.node_id, b.endpoint, name);
+            let mut command = MatterCommand::new();
+            command.command = Some(Command::Rename(r));
+            screen_binder::send_matter_command(command);
+        }
+        None => log::info!("smarthome: {:?}: no Matter device for this tile, its name is the screen's until it restarts", sheet.device),
+    }
+    sheet.end_rename();
+    sheet.refresh(devices, dash);
 }
 
 /// The Wi-Fi sheet while it is open.

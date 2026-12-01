@@ -21,9 +21,7 @@ use har_platform_api::graphics::FontInfo;
 use har_platform_api::looper::{create_resource_manager_client, DisplayId, LayoutHelperManager, Looper, LooperOptions};
 use har_user_input_evdev::EvdevService;
 use harry::reducer::{Actions, DefaultReducer, InputDispatcherCallback};
-use harry_app_utils::document_loader::{
-    LocalDiskFigmaLoader, ShutdownOnGenericErrorResponseHandler,
-};
+use harry_app_utils::document_loader::ShutdownOnGenericErrorResponseHandler;
 use harry_app_utils::layout_helper::HarLayoutHelperManager;
 use std::sync::mpsc::channel;
 use std::sync::Arc;
@@ -91,19 +89,18 @@ fn main() {
         displays.iter().map(|display| (display.id, display.root_node_id.clone())).collect();
     let (actions_tx, actions_rx) = channel();
     // The design's sizes (a dialog's card hugs its content: the app needs the content's height
-    // to put the card in the middle), from the document harry loads: the override's copy wins.
+    // to put the card in the middle), from the document harry draws: the override's copy wins.
+    // The document is read here once and waits for harry (config::DesignLoader).
     let sizes = {
-        let dcf = args.document_id.clone();
-        let overridden = args.override_path.as_ref().map(|p| std::path::Path::new(p).join(&dcf)).filter(|p| p.exists());
-        let path = overridden.unwrap_or_else(|| std::path::Path::new(&args.data_path).join(&dcf));
+        let path = config::looks().path_of(&args.document_id);
         let started = std::time::Instant::now();
-        match everyware_ui::design::Sizes::load(&path) {
+        match config::read_design(&args.document_id) {
             Ok(sizes) => {
-                log::info!("smarthome: {} variant sizes from {} in {} ms", sizes.len(), path.display(), started.elapsed().as_millis());
+                log::info!("smarthome: the design {} read in {} ms, {} variant sizes", path.display(), started.elapsed().as_millis(), sizes.len());
                 sizes
             }
             Err(e) => {
-                log::warn!("smarthome: no design sizes ({e}): the sheets keep their default geometry");
+                log::warn!("smarthome: no design sizes ({e:?}): the sheets keep their default geometry");
                 everyware_ui::design::Sizes::none()
             }
         }
@@ -144,14 +141,26 @@ fn main() {
     // The document-load monitor below takes looper_tx; the bridge needs its own sender.
     let bridge_tx = looper_tx.clone();
 
+    // The box with the frames a second, the CPU time and the memory: it sits in the frames' way
+    // to the looper and adds itself to every frame, so no look's design holds it.
+    let (frames_tx, perf_overlay) = {
+        use everyware_perf_overlay::Config;
+        let actions = actions.clone();
+        everyware_perf_overlay::insert(
+            looper_tx.clone(),
+            Config { shown: args.perf_overlay, ..Config::new(resource_loader::MONOSPACED) },
+            // a frame for the box when the panel draws none of its own
+            move || {
+                let _ = actions.send(Actions::Refresh);
+            },
+        )
+    };
+
     // The design loads while the display and the GPU come up: the reducer only sends to the
     // looper's channel, which holds the display lists until the looper starts. Before, the
     // two ran one after the other (create_looper, then the document): about 0.5 s of the
     // boot to the first frame (tools/boot-time).
-    let document_dir = args.document_dir();
-    log::info!("smarthome: the design from {document_dir}");
-    let document_loader = LocalDiskFigmaLoader::new(document_dir);
-    let reducer_thread = reducer.execute::<UiModelPresenter, _>(looper_tx.clone(), document_loader);
+    let reducer_thread = reducer.execute::<UiModelPresenter, _>(frames_tx, config::DesignLoader);
 
     let (responder, doc_load_response_rx) = ChannelResponder::create_with_receiver();
     actions
@@ -173,6 +182,16 @@ fn main() {
                 log::info!("smarthome: first frame of '{document_id}' at {at:.3} s since boot")
             }
             Err(e) => log::warn!("smarthome: no first frame of '{document_id}': {e:?}"),
+        });
+    }
+    // The settings change the look while the panel runs (config.rs change_look): the look's
+    // sizes are read on a thread of their own, then the reducer hears of it here.
+    {
+        let actions = std::sync::Mutex::new(actions.clone());
+        config::set_look_sender(move |look| {
+            if let Ok(actions) = actions.lock() {
+                let _ = actions.send(Actions::CustomAction(HomeAction::Look(look)));
+            }
         });
     }
     // Exit if the document cannot be loaded.
@@ -256,7 +275,8 @@ fn main() {
     // The display, the GPU and the renderer (the connector probe, EGL, the mode set, the shaders).
     let mut looper = create_looper(&displays);
     looper
-        .set_ui_event_listener(UiListener::new(listener_actions, velocity))
+        // five quick taps in the top left corner show and hide the box
+        .set_ui_event_listener(perf_overlay.listener(UiListener::new(listener_actions, velocity)))
         .expect("Cannot set the UI event listener");
 
     log::info!("smarthome: started, loading document '{}'", args.document_id);

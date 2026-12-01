@@ -35,10 +35,13 @@ rust_binary {
     crate_root: "src/main.rs",
     srcs: [
         "data/*.otf",
+        "data/*.ttf",
     ],
     rustlibs: [
         "libclap",
         "libcustomizations",
+        // the document's types: the loader that takes a look's document (config.rs)
+        "libdc_bundle",
         // --wayland-zones: the Wayland bridge that shows other harry processes in zone
         // nodes (har-gl-context/src/wayland_bridge)
         "libhar_gl_context",
@@ -59,6 +62,9 @@ rust_binary {
         // test builds too (agenda.rs)
         "libeveryware_ui",
         "libeveryware_ui_core",
+        // the box with the frames a second, the CPU time and the memory, on top of every look:
+        // vendor/sdv-everyware/perf-overlay
+        "libeveryware_perf_overlay",
         // the QR code of the calendar's setup page (agenda.rs)
         "libqrcodegen_no_heap-rsm",
         // text measured as harry lays it out (text_measure.rs)
@@ -130,4 +136,30 @@ filegroup {
         // the APEX (apex/) installs it as its design
         ":__subpackages__",
     ],
+}
+
+// The looks (README.md, Looks): each one's design, for the APEX (apex/), which installs it in the
+// look's directory beside the panel's own.
+filegroup {
+    name: "smarthome_app_look_poster_dcf",
+    srcs: ["data/looks/poster/smarthome.dcf"],
+    visibility: [":__subpackages__"],
+}
+
+filegroup {
+    name: "smarthome_app_look_retro_dcf",
+    srcs: ["data/looks/retro/smarthome.dcf"],
+    visibility: [":__subpackages__"],
+}
+
+filegroup {
+    name: "smarthome_app_look_terminal_dcf",
+    srcs: ["data/looks/terminal/smarthome.dcf"],
+    visibility: [":__subpackages__"],
+}
+
+filegroup {
+    name: "smarthome_app_look_window_dcf",
+    srcs: ["data/looks/window/smarthome.dcf"],
+    visibility: [":__subpackages__"],
 }

@@ -1,7 +1,7 @@
 # smarthome-app
 
 The smart home panel on harry (1920 x 1080): the time and the weather, the rooms as tiles (the
-lights, a dimmer, the fan, the climate), the camera (a still every few seconds in its tile, live
+lights, a dimmer, the fan, the climate), the camera (a still every few seconds or the stream in its tile, live
 over the whole screen from its open button; drawn by the camera-app process into two zones,
 `src/camera.rs`), the intercom, the front door, the agenda (a tap on an event shows its details at
 the right, with a QR code of its meeting and of its place for the phone (the host the phone will
@@ -23,6 +23,42 @@ sheets, the keyboard and the screens on the Library with the kiwi tools of every
 `.dcf`; both are in git and change together. The names of the
 layers (`#home/*`, `#device/*`, `#panel/*`, `#wifi/*`, ...) are the contract with `src/ui_model.rs`:
 rename both or neither.
+
+## Looks
+
+A look is another screen for the same app: a design of its own with the app's layer names, so
+the code is one and the picture is another. `design/looks/<look>-patch.js` draws the screen on
+the Library, the panel's own patches add the sheets, and `design/looks/<look>-theme.js`
+recolours the whole file, the Library's controls too; `design/looks/build.sh <look>` builds
+`design/looks/<look>.fig` and `data/looks/<look>/smarthome.dcf`.
+
+| Look | What it is |
+|---|---|
+| `window` | the camera live over the whole screen, the time and one bar of glass over it |
+| `poster` | only type: the hours over the minutes, the house as lines |
+| `terminal` | a console in one monospaced face |
+| `retro` | a desktop of the nineties: windows, a task bar |
+
+| Window | Poster |
+|---|---|
+| ![The look Window](docs/images/looks-window.png) | ![The look Poster](docs/images/looks-poster.png) |
+| **Terminal** | **Retro** |
+| ![The look Terminal](docs/images/looks-terminal.png) | ![The look Retro](docs/images/looks-retro.png) |
+
+The settings have the row Look (Display): a tap takes the next look. The running app reads
+`<data_path>/looks/<name>/smarthome.dcf` and harry swaps its document for it: nothing starts
+again, the zones' clients and the links to the bundles stay. While the settings are open the
+next look's document is read ahead, so a tap starts with the swap (a second tap within about a
+second and a half reads its look itself); it is one document more in memory, about 130 MB,
+for as long as the settings are open. The name is kept in the file
+`look` of the override directory for the next start (`src/config.rs`, `Looks`). A look draws what it
+needs: a layer the design has not is left out, and what the code writes to it goes nowhere.
+A design without controls on its screen has them in the device sheet (`#device/light`, ...),
+and a tap on `#camera/tap` opens the camera's full view.
+
+The looks are not in the APEX yet: an installed panel has the first look only, and the row
+does nothing there. A run from `/data/local/tmp` with `data/looks` next to the document has
+them all.
 
 ## Build and run on the RB3
 
