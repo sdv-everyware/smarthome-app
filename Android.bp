@@ -62,6 +62,9 @@ rust_binary {
         // test builds too (agenda.rs)
         "libeveryware_ui",
         "libeveryware_ui_core",
+        // the box with the frames a second, the CPU time and the memory, on top of every look:
+        // vendor/sdv-everyware/perf-overlay
+        "libeveryware_perf_overlay",
         // the QR code of the calendar's setup page (agenda.rs)
         "libqrcodegen_no_heap-rsm",
         // text measured as harry lays it out (text_measure.rs)

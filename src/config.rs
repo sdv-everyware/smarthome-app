@@ -58,6 +58,11 @@ pub struct CommandLineArgs {
     /// raises the dashboard's plane to zpos 1.
     #[arg(long)]
     pub zone_plane: bool,
+    /// Show the box with the frames a second, the CPU time and the memory from the start
+    /// (vendor/sdv-everyware/perf-overlay). Without it five quick taps in the display's top
+    /// left corner show it, and hide it again.
+    #[arg(long)]
+    pub perf_overlay: bool,
 }
 
 /// See `CommandLineArgs::zone_redraw`.

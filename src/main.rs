@@ -141,11 +141,26 @@ fn main() {
     // The document-load monitor below takes looper_tx; the bridge needs its own sender.
     let bridge_tx = looper_tx.clone();
 
+    // The box with the frames a second, the CPU time and the memory: it sits in the frames' way
+    // to the looper and adds itself to every frame, so no look's design holds it.
+    let (frames_tx, perf_overlay) = {
+        use everyware_perf_overlay::Config;
+        let actions = actions.clone();
+        everyware_perf_overlay::insert(
+            looper_tx.clone(),
+            Config { shown: args.perf_overlay, ..Config::new(resource_loader::MONOSPACED) },
+            // a frame for the box when the panel draws none of its own
+            move || {
+                let _ = actions.send(Actions::Refresh);
+            },
+        )
+    };
+
     // The design loads while the display and the GPU come up: the reducer only sends to the
     // looper's channel, which holds the display lists until the looper starts. Before, the
     // two ran one after the other (create_looper, then the document): about 0.5 s of the
     // boot to the first frame (tools/boot-time).
-    let reducer_thread = reducer.execute::<UiModelPresenter, _>(looper_tx.clone(), config::DesignLoader);
+    let reducer_thread = reducer.execute::<UiModelPresenter, _>(frames_tx, config::DesignLoader);
 
     let (responder, doc_load_response_rx) = ChannelResponder::create_with_receiver();
     actions
@@ -260,7 +275,8 @@ fn main() {
     // The display, the GPU and the renderer (the connector probe, EGL, the mode set, the shaders).
     let mut looper = create_looper(&displays);
     looper
-        .set_ui_event_listener(UiListener::new(listener_actions, velocity))
+        // five quick taps in the top left corner show and hide the box
+        .set_ui_event_listener(perf_overlay.listener(UiListener::new(listener_actions, velocity)))
         .expect("Cannot set the UI event listener");
 
     log::info!("smarthome: started, loading document '{}'", args.document_id);

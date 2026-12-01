@@ -19,6 +19,9 @@ const INTER_BLACK: &[u8] = include_bytes!("../data/inter_black.otf");
 const SHOULDERS_BLACK: &[u8] = include_bytes!("../data/big_shoulders_display_black.ttf");
 const SHOULDERS_MEDIUM: &[u8] = include_bytes!("../data/big_shoulders_display_medium.ttf");
 
+/// The family whose digits are all of one width: numbers that change do not move the text.
+pub const MONOSPACED: &str = "IBM Plex Mono";
+
 /// (family, weight, file) for every face the design uses (Figma file "Smart HOme": Inter
 /// 400/500/600, IBM Plex Mono 400). Inter 500/600 are not in the tree yet: until their files
 /// are in data/, the nearest faces we have stand in for them.
@@ -26,7 +29,7 @@ pub const FONTS: &[(&str, u16, &[u8])] = &[
     ("Inter", 400, INTER_REGULAR),
     ("Inter", 500, INTER_REGULAR),
     ("Inter", 600, INTER_BOLD),
-    ("IBM Plex Mono", 400, PLEX_MONO_REGULAR),
+    (MONOSPACED, 400, PLEX_MONO_REGULAR),
     ("Inter", 900, INTER_BLACK),
     ("Big Shoulders Display", 900, SHOULDERS_BLACK),
     ("Big Shoulders Display", 500, SHOULDERS_MEDIUM),
