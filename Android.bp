@@ -86,7 +86,7 @@ rust_binary {
         "libderive_customizations",
         "libhar_ui_model_derive",
     ],
-    vendor_available: true,
+    product_available: true,
     min_sdk_version: "29",
     prefer_rlib: true,
     ld_flags: ["-Wl,--no-as-needed"],

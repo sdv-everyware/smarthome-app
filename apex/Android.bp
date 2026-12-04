@@ -12,9 +12,10 @@ apex {
     name: "com.everyware.smarthome",
     manifest: "apex_manifest.json",
     key: "com.everyware.smarthome.key",
-    // a vendor APEX: the binary runs in the vendor domain of HAR's UI process
-    // (vendor_harplatform, file_contexts)
-    vendor: true,
+    // a product APEX, as the renderer's own: the renderer's libraries are built for the
+    // product partition only; the domain of the binary comes from the product's policy
+    // (file_contexts)
+    product_specific: true,
     updatable: false,
     min_sdk_version: "35",
     file_contexts: "file_contexts",
