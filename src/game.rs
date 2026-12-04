@@ -43,7 +43,7 @@ pub const ZONE_TAG: &str = "#zone/game";
 /// EVERYWARE_GAME=true, when it puts doom_app and its WAD into the image. Without it the status
 /// row has no game button. A development run on an image without it: `setprop` it (as root,
 /// before the panel starts; a ro. property can be set once).
-pub const PROPERTY: &str = "ro.vendor.everyware.game";
+pub const PROPERTY: &str = "ro.everyware.game";
 
 /// Whether the image has the game, by the property's value.
 pub fn in_image(property: &str) -> bool {
@@ -381,7 +381,7 @@ mod tests {
     #[test]
     fn the_fifo_lies_next_to_the_wayland_socket() {
         assert_eq!(fifo_path(None, None), "/data/local/tmp/har-game-keys");
-        assert_eq!(fifo_path(None, Some("/data/vendor/everyware/run")), "/data/vendor/everyware/run/har-game-keys");
+        assert_eq!(fifo_path(None, Some("/data/everyware/run")), "/data/everyware/run/har-game-keys");
         assert_eq!(fifo_path(None, Some("/run/")), "/run/har-game-keys");
         assert_eq!(fifo_path(Some("/tmp/keys"), Some("/run")), "/tmp/keys");
         assert_eq!(fifo_path(Some(""), None), "/data/local/tmp/har-game-keys");

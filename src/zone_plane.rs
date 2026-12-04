@@ -5,7 +5,7 @@
 
 /// The property by which a board turns `--zone-plane` off, when its display has no planes a zone
 /// can go to. Read once at the start (main.rs).
-pub const PROPERTY: &str = "ro.vendor.everyware.zone_plane";
+pub const PROPERTY: &str = "ro.everyware.zone_plane";
 
 /// Zones on planes: asked for on the command line (`flag`) and not turned off by the board
 /// (`property`: the property's value, empty when the board does not set it).

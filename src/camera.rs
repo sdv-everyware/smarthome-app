@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn the_socket_is_next_to_the_wayland_socket() {
-        assert_eq!(socket_path(Some(Path::new("/data/vendor/everyware/run"))), Path::new("/data/vendor/everyware/run/har-camera"));
+        assert_eq!(socket_path(Some(Path::new("/data/everyware/run"))), Path::new("/data/everyware/run/har-camera"));
         assert_eq!(socket_path(None), Path::new("/data/local/tmp/har-camera"));
     }
 

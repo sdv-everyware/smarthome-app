@@ -1,0 +1,16 @@
+# The start of the panel (com.everyware.smarthome's init.smarthome.rc defines the service): its
+# data directory, then the service, once every APEX is mounted. On the product partition in
+# /product/etc/init/everyware, which the board's root init imports: an APEX of the product
+# partition may define services only, as Google's harry APEX does (its triggers are in
+# /product/etc/init/init.display_safety.har.rc).
+on property:apex.all.ready=true
+    # a design pushed for a test (adb push smarthome.dcf /data/everyware/smarthome/)
+    mkdir /data/everyware 0770 root graphics
+    mkdir /data/everyware/smarthome 0770 root graphics
+    # the runtime directory: the panel writes it, the browser's group (the Debian root's user
+    # browser, an OEM id no Android user has) may enter it
+    mkdir /data/everyware/run 0750 root oem_2900
+    # the socket of the boot before: a client must not find it before the panel serves it
+    # again (on a first boot there is none; init logs the failed rm and goes on)
+    rm /data/everyware/run/har-display
+    start smarthome

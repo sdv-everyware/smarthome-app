@@ -1,4 +1,4 @@
-// com.everyware.smarthome: the panel's UI process as a vendor APEX, the way HAR packages
+// com.everyware.smarthome: the panel's UI process as a product APEX, the way HAR packages
 // harry (packages/services/display_safety/service/product/harry_apex): the binary, the libraries
 // it links (libimpeller, libgbm, libdrm ...), the design (etc/smarthome/smarthome.dcf)
 // and the init script that starts it when the APEXes are mounted. Docs:
@@ -18,6 +18,8 @@ apex {
     product_specific: true,
     updatable: false,
     min_sdk_version: "35",
+    // the start of the panel, on the product partition beside the APEX
+    required: ["com.everyware.smarthome.start.rc"],
     file_contexts: "file_contexts",
     prebuilts: [
         "com.everyware.smarthome.init.rc",
@@ -59,8 +61,17 @@ prebuilt_etc {
     installable: false,
 }
 
+// The start of the panel: its data directory and the service once every APEX is mounted. Not in
+// the APEX: an APEX of the product partition may define services only.
+prebuilt_etc {
+    name: "com.everyware.smarthome.start.rc",
+    src: "smarthome-start.rc",
+    sub_dir: "init/everyware",
+    product_specific: true,
+}
+
 // The VINTF fragment: servicemanager takes the registration of a vintf interface only when a
-// manifest declares it.
+// manifest declares it. A product APEX's fragment is part of the framework manifest.
 prebuilt_etc {
     name: "com.everyware.smarthome.vintf",
     src: "com.everyware.screen.xml",
@@ -68,7 +79,7 @@ prebuilt_etc {
     installable: false,
 }
 
-// The design the panel starts with (a design in /data/vendor/everyware/smarthome wins). It carries
+// The design the panel starts with (a design in /data/everyware/smarthome wins). It carries
 // the Library's Lucide glyphs: their license (ui-lib NOTICE) goes into the image's notices.
 prebuilt_etc {
     name: "com.everyware.smarthome.dcf",
