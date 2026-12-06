@@ -11,7 +11,7 @@ the account's own event; the agenda's header button opens the calendar's link: C
 Disconnect), the Wi-Fi settings and the settings in sheets,
 and a game in a dialog: DOOM, run by the doom-app process, its picture in a zone of the dialog
 and the dialog's buttons its keys over it (`src/game.rs`). The status row has the game's button
-only in an image with the game (`ro.vendor.everyware.game=true`, set by doom-app's
+only in an image with the game (`ro.everyware.game=true`, set by doom-app's
 `EVERYWARE_GAME=true`). It is written against the EveryWare UI library (`vendor/sdv-everyware/ui-lib`); the
 house's data comes from the dashboard bundle over binder (`src/screen_binder.rs`). How the app is built, step by step: [`docs/harry-app-anatomy.md`](docs/harry-app-anatomy.md).
 
@@ -77,7 +77,7 @@ are: a product signs its APEX with a key of its own, never with this one.
 Options: `--wayland-zones` serves Wayland clients and shows them in the zones of the design (the
 camera tile and its full view; the game's picture; the browser panel only in a build with the experimental browser, `EVERYWARE_EXPERIMENTAL_BROWSER=true`, which nothing on the dashboard opens) through harry's Wayland bridge; `--zone-fps <n>` caps a client's
 frame rate; `--zone-plane` puts a client on a display plane of its own (a board whose display
-has no planes for that, such as Cuttlefish, turns it off with `ro.vendor.everyware.zone_plane=false`;
+has no planes for that, such as Cuttlefish, turns it off with `ro.everyware.zone_plane=false`;
 the dashboard then draws the zone, still only on a new client frame); `--zone-redraw
 timer|frames` picks what redraws the dashboard for a zone. `--touch-size WxH` maps the touch
 screen's units to the display. `SMARTHOME_LOG=debug|trace` for a diagnostic run.

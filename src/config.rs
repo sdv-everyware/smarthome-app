@@ -97,7 +97,7 @@ pub fn wayland_zones() -> bool {
 /// and off by default; everyware's product/everyware.mk sets it with EVERYWARE_EXPERIMENTAL_BROWSER=true,
 /// which also builds the panel with its browser code (the cfg browser).
 #[cfg(browser)]
-pub const BROWSER_PROPERTY: &str = "ro.vendor.everyware.browser";
+pub const BROWSER_PROPERTY: &str = "ro.everyware.browser";
 
 #[cfg(browser)]
 static BROWSER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

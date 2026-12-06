@@ -71,10 +71,10 @@ fn measured(text: &str, font: &Font, width: f32) -> Option<f32> {
     };
     // the paragraph wraps at the area's width only when the layout has one
     style.layout.size.width = Dimension::Points(width);
-    let appearance = DisplayListAppearance::Text { area: Rect::new(0.0, 0.0, width, 100_000.0), text: text.to_string(), style: Arc::new(style) };
+    let appearance = DisplayListAppearance::Text { area: Rect::new(0.0, 0.0, width, 100_000.0), text: text.to_string().into(), style: Arc::new(style) };
     let helper = HELPER.lock().ok()?;
     let size = helper.as_ref()?.measure_appearance(&appearance).ok().flatten()?;
-    (size.height > 0.0).then_some(size.height)
+    (size.size.height > 0.0).then_some(size.size.height)
 }
 
 /// About half an em a character, the lines a paragraph takes; for a text that cannot be

@@ -20,9 +20,10 @@ use har_platform_api::commlib::responder::{ChannelResponder, ResponseMonitorThre
 use har_platform_api::graphics::FontInfo;
 use har_platform_api::looper::{create_resource_manager_client, DisplayId, LayoutHelperManager, Looper, LooperOptions};
 use har_user_input_evdev::EvdevService;
-use harry::reducer::{Actions, DefaultReducer, InputDispatcherCallback};
+use harry::reducer::{create_on_frame_complete_listener, Actions, DefaultReducer, InputDispatcherCallback, RenderBudgetConfig};
 use harry_app_utils::document_loader::ShutdownOnGenericErrorResponseHandler;
 use harry_app_utils::layout_helper::HarLayoutHelperManager;
+use harry_test_log::TestHarnessLogger;
 use std::sync::mpsc::channel;
 use std::sync::Arc;
 use std::thread;
@@ -79,7 +80,7 @@ fn main() {
     // A zone on a plane must not be redrawn by a timer: that is the cost the plane saves.
     config::set_zone_redraw(if args.zone_plane { config::ZoneRedraw::Frames } else { args.zone_redraw });
     let performance_monitor =
-        Arc::new(DefaultPerformanceMonitor::new().expect("Error creating performance monitor."));
+        Arc::new(DefaultPerformanceMonitor::new(TestHarnessLogger::new(false)).expect("Error creating performance monitor."));
 
     // No side effects yet: the reducer still needs a channel for them.
     let (side_effects_tx, side_effects_rx) = channel::<()>();
@@ -131,6 +132,8 @@ fn main() {
         None,
         Some(performance_monitor.clone()),
         Some(layout_helper),
+        // frames queued in the looper and not yet drawn: harry's default
+        RenderBudgetConfig::default().render_ahead_budget,
     );
     let actions = reducer.action_tx();
     let listener_actions = reducer.action_tx();
@@ -143,18 +146,9 @@ fn main() {
 
     // The box with the frames a second, the CPU time and the memory: it sits in the frames' way
     // to the looper and adds itself to every frame, so no look's design holds it.
-    let (frames_tx, perf_overlay) = {
-        use everyware_perf_overlay::Config;
-        let actions = actions.clone();
-        everyware_perf_overlay::insert(
-            looper_tx.clone(),
-            Config { shown: args.perf_overlay, ..Config::new(resource_loader::MONOSPACED) },
-            // a frame for the box when the panel draws none of its own
-            move || {
-                let _ = actions.send(Actions::Refresh);
-            },
-        )
-    };
+    // TEMPORARY (r2 port): the overlay cannot add entries to r2's frames, so --perf-overlay shows nothing
+    let frames_tx = looper_tx.clone();
+    let _ = args.perf_overlay;
 
     // The design loads while the display and the GPU come up: the reducer only sends to the
     // looper's channel, which holds the display lists until the looper starts. Before, the
@@ -171,14 +165,14 @@ fn main() {
         .expect("Cannot send document load action");
     // The first frame of the document, from the performance monitor, logged with the time since
     // the kernel started (CLOCK_BOOTTIME, the clock of the kernel log and of init's
-    // ro.boottime.*): the boot-time measurement reads it (everyware/tools/boot-time). The time is
-    // the frame's own (`FirstFrameTiming::recorded_at`), not the time this thread woke up.
+    // ro.boottime.*): the boot-time measurement reads it (everyware/tools/boot-time). The
+    // monitor gives no time of the frame itself, so it is the time this thread wakes up after it.
     {
         let monitor = performance_monitor.clone();
         let document_id = args.document_id.clone();
-        thread::spawn(move || match monitor.time_to_first_frame(&document_id, None, None) {
-            Ok(frame) => {
-                let at = clock::since_boot() - frame.recorded_at.elapsed().as_secs_f64();
+        thread::spawn(move || match monitor.wait_for_first_frame(&document_id) {
+            Ok(()) => {
+                let at = clock::since_boot();
                 log::info!("smarthome: first frame of '{document_id}' at {at:.3} s since boot")
             }
             Err(e) => log::warn!("smarthome: no first frame of '{document_id}': {e:?}"),
@@ -273,10 +267,10 @@ fn main() {
         har_gl_context::wayland_bridge::listen_for_zone_planes();
     }
     // The display, the GPU and the renderer (the connector probe, EGL, the mode set, the shaders).
-    let mut looper = create_looper(&displays);
+    let mut looper = create_looper(&displays, create_on_frame_complete_listener(actions.clone()));
     looper
-        // five quick taps in the top left corner show and hide the box
-        .set_ui_event_listener(perf_overlay.listener(UiListener::new(listener_actions, velocity)))
+        // (the overlay's listener, five quick taps in the top left corner, is off with the box)
+        .set_ui_event_listener(UiListener::new(listener_actions, velocity))
         .expect("Cannot set the UI event listener");
 
     log::info!("smarthome: started, loading document '{}'", args.document_id);
@@ -321,7 +315,11 @@ fn main() {
     reducer_thread.join().expect("Error reported on the reducer thread.");
 }
 
-fn create_looper(displays: &[Display]) -> impl Looper<ResourceManager> {
+/// `frame_done` gives a drawn frame's memory back to the reducer's render budget.
+fn create_looper(
+    displays: &[Display],
+    frame_done: impl Fn(har_platform_api::looper::RenderToken) + 'static,
+) -> impl Looper<ResourceManager> {
     let mut options = displays.iter().map(|display| LooperOptions {
         display_id: Some(display.id),
         display_params: display.display_params.clone(),
@@ -333,7 +331,7 @@ fn create_looper(displays: &[Display]) -> impl Looper<ResourceManager> {
         driverui_health_node_id: String::new(),
     });
     let first = options.next().expect("At least one display needs to be configured.");
-    let mut looper = harry_app_platform_specific::create_looper(first, ResourceManager)
+    let mut looper = harry_app_platform_specific::create_looper(first, ResourceManager, frame_done)
         .expect("Cannot initialize renderer");
     options.for_each(|o| {
         let id = o.display_id;

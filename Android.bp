@@ -53,6 +53,7 @@ rust_binary {
         "libharry",
         "libharry_app_platform_specific",
         "libharry_app_utils",
+        "libharry_test_log",
         // the time zones' offsets from the device's tzdata (zones.rs)
         "libjiff",
         // localtime_r: the local time in the system's time zone (clock.rs)
@@ -62,9 +63,8 @@ rust_binary {
         // test builds too (agenda.rs)
         "libeveryware_ui",
         "libeveryware_ui_core",
-        // the box with the frames a second, the CPU time and the memory, on top of every look:
-        // vendor/sdv-everyware/perf-overlay
-        "libeveryware_perf_overlay",
+        // the box with the frames a second, the CPU time and the memory, on top of every look
+        // (vendor/sdv-everyware/perf-overlay, libeveryware_perf_overlay): off on r2, see main.rs
         // the QR code of the calendar's setup page (agenda.rs)
         "libqrcodegen_no_heap-rsm",
         // text measured as harry lays it out (text_measure.rs)
@@ -86,7 +86,7 @@ rust_binary {
         "libderive_customizations",
         "libhar_ui_model_derive",
     ],
-    vendor_available: true,
+    product_available: true,
     min_sdk_version: "29",
     prefer_rlib: true,
     ld_flags: ["-Wl,--no-as-needed"],
