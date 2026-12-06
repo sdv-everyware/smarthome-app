@@ -4,7 +4,7 @@
  */
 
 use crate::actions::HomeAction;
-use har_platform_api::looper::{DisplayId, HandleEventStatus, UiEventListener};
+use har_platform_api::looper::{HandleEventStatus, UiEventListener};
 use har_platform_api::user_input::UserInputEvent;
 use harry::reducer::Actions;
 use everyware_ui::{Input, Velocity};
@@ -31,10 +31,5 @@ impl UiEventListener for UiListener {
             let _ = self.actions.send(Actions::CustomAction(HomeAction::Gesture(node, gesture)));
         }
         status
-    }
-
-    /// The looper drew a frame: the reducer paces its frames by this (harry FramePacing).
-    fn frame_presented(&mut self, _display_id: DisplayId) {
-        let _ = self.actions.send(Actions::FramePresented);
     }
 }
