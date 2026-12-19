@@ -196,6 +196,9 @@ pub fn tile_index(node: &str) -> Option<usize> {
 pub struct RoomDevice {
     pub device: RoomEndpoint,
     pub tile: Tile,
+    /// The setpoint the last step sent while its command is in flight: the next step goes on
+    /// from it, not from the device's older report.
+    pub pending_setpoint: Option<f32>,
 }
 
 /// A room and its devices, in the order the bundle reports them.
@@ -272,6 +275,9 @@ pub struct Rooms {
     pub tabs: Option<Tabs>,
     /// The commands in flight: (node id, endpoint) and when they went out.
     pending: Vec<((u64, u32), Instant)>,
+    /// The device under the finger since its DOWN: the gesture's MOVE and UP go to it even when
+    /// a report in between moved its tile to another slot.
+    held: Option<(u64, u32)>,
 }
 
 impl Rooms {
@@ -306,16 +312,19 @@ impl Rooms {
             }
             let Some(mut tile) = tile_of(e, &name) else { continue };
             let old = before.iter().flat_map(|r| &r.devices).find(|d| d.device.key() == e.key());
+            let mut pending_setpoint = None;
             if let Some(old) = old {
                 tile.press = old.tile.press;
                 tile.press.enabled = e.online;
-                let busy = self.pending.iter().any(|(k, _)| *k == e.key()) || old.tile.slider.dragging();
+                // a command in flight, or the finger on it (its control's press too)
+                let busy = self.pending.iter().any(|(k, _)| *k == e.key()) || self.held == Some(e.key()) || old.tile.slider.dragging();
                 if busy {
                     (tile.toggle, tile.slider, tile.segmented, tile.value) =
                         (old.tile.toggle, old.tile.slider, old.tile.segmented.clone(), old.tile.value.clone());
+                    pending_setpoint = old.pending_setpoint;
                 }
             }
-            room.devices.push(RoomDevice { device: e.clone(), tile });
+            room.devices.push(RoomDevice { device: e.clone(), tile, pending_setpoint });
         }
         let labels: Vec<String> = self.rooms.iter().take(MAX_ROOMS).map(|r| r.name.clone()).collect();
         let same_labels = self.tabs.as_ref().is_some_and(|t| t.labels == labels);
@@ -342,9 +351,23 @@ impl Rooms {
     /// A gesture on tile `index` (0-based) of the chosen room: on its card (`part` None) or on
     /// its control. `x`, `y` is where the tile's top left is on the display.
     pub fn on_tile(&mut self, index: usize, part: Option<&str>, gesture: Gesture, x: f32, y: f32) -> Option<RoomEvent> {
+        let held = self.held;
+        let room = self.selected_mut()?;
+        // a DOWN takes the tile in the slot; the rest of the gesture goes to the device it took
+        let index = match (gesture, held) {
+            (Gesture::Down { .. }, _) | (_, None) => index,
+            (_, Some(key)) => room.devices.iter().position(|d| d.device.key() == key)?,
+        };
+        let d = room.devices.get_mut(index)?;
+        let key = d.device.key();
+        match gesture {
+            Gesture::Down { .. } => self.held = Some(key),
+            Gesture::Up { .. } | Gesture::Cancel => self.held = None,
+            _ => {}
+        }
         let d = self.selected_mut()?.devices.get_mut(index)?;
         let event = d.tile.on_part(part, gesture, x, y)?;
-        let (node_id, endpoint) = d.device.key();
+        let (node_id, endpoint) = key;
         let command = match event {
             TileEvent::Opened => return Some(RoomEvent::Open { node_id, endpoint }),
             TileEvent::Toggled(on) => {
@@ -371,11 +394,13 @@ impl Rooms {
             }
             TileEvent::Step(step) => {
                 let (lo, hi) = d.device.setpoint_limits.unwrap_or(SETPOINT);
-                // the value the tile shows (a step in flight), else the device's
-                let now = d.tile.value.trim_end_matches('°').parse::<f32>().ok().or(d.device.setpoint_c).unwrap_or(21.0);
-                // whole degrees inside the device's limits (max/min: limits closer than a degree
-                // must not panic as clamp would)
-                let celsius = (now.round() + f32::from(step)).min(hi.floor()).max(lo.ceil().min(hi));
+                // the step in flight, else the device's setpoint
+                let now = d.pending_setpoint.or(d.device.setpoint_c).unwrap_or(21.0);
+                // whole degrees inside the device's limits; limits closer than a degree hold no
+                // whole degree: then the limits themselves
+                let (min, max) = if lo.ceil() <= hi.floor() { (lo.ceil(), hi.floor()) } else { (lo, hi) };
+                let celsius = (now.round() + f32::from(step)).clamp(min, max);
+                d.pending_setpoint = Some(celsius);
                 d.tile.value = degrees(celsius);
                 RoomCommand::Setpoint { node_id, endpoint, celsius }
             }
@@ -514,7 +539,51 @@ mod tests {
         (t.setpoint_c, t.setpoint_limits) = (Some(21.5), Some((21.2, 21.8)));
         rooms.update(&[t], Instant::now());
         let Some(RoomEvent::Command(RoomCommand::Setpoint { celsius, .. })) = tap(&mut rooms, 0, Some("#tile/plus")) else { panic!("a setpoint") };
-        assert!((21.0..=21.8).contains(&celsius), "{celsius}");
+        assert_eq!(celsius, 21.8);
+        let mut rooms = Rooms::default();
+        let mut t = thermostat(4, "A");
+        (t.setpoint_c, t.setpoint_limits) = (Some(21.5), Some((21.2, 21.8)));
+        rooms.update(&[t], Instant::now());
+        let Some(RoomEvent::Command(RoomCommand::Setpoint { celsius, .. })) = tap(&mut rooms, 0, Some("#tile/minus")) else { panic!("a setpoint") };
+        assert_eq!(celsius, 21.2);
+    }
+
+    #[test]
+    fn two_quick_steps_during_a_pending_command_give_two_steps() {
+        let mut rooms = Rooms::default();
+        let t0 = Instant::now();
+        rooms.update(&[thermostat(4, "A")], t0);
+        let step = |rooms: &mut Rooms| match tap(rooms, 0, Some("#tile/plus")) {
+            Some(RoomEvent::Command(c @ RoomCommand::Setpoint { .. })) => c,
+            other => panic!("a setpoint, not {other:?}"),
+        };
+        let first = step(&mut rooms);
+        rooms.sent(first.target(), t0);
+        // the device still reports 22 while the first step is in flight
+        rooms.update(&[thermostat(4, "A")], t0 + Duration::from_secs(1));
+        let second = step(&mut rooms);
+        assert_eq!((first, second), (
+            RoomCommand::Setpoint { node_id: 4, endpoint: 1, celsius: 23.0 },
+            RoomCommand::Setpoint { node_id: 4, endpoint: 1, celsius: 24.0 },
+        ));
+        // answered: the next step goes on from what the device reports
+        rooms.answered((4, 1));
+        rooms.update(&[thermostat(4, "A")], t0 + Duration::from_secs(2));
+        assert_eq!(step(&mut rooms), RoomCommand::Setpoint { node_id: 4, endpoint: 1, celsius: 23.0 });
+    }
+
+    #[test]
+    fn a_report_between_down_and_up_does_not_send_to_another_device() {
+        let mut rooms = Rooms::default();
+        rooms.update(&[light(1, "A", false), light(2, "A", false)], Instant::now());
+        assert_eq!(rooms.on_tile(1, Some("#tile/toggle"), Gesture::DOWN, 0.0, 0.0), None);
+        // a report that puts device 2 in the first slot
+        rooms.update(&[light(2, "A", false), light(1, "A", false)], Instant::now());
+        // the UP lands on slot 2 (device 1 now): the toggle of device 2 gets it
+        assert_eq!(
+            rooms.on_tile(1, Some("#tile/toggle"), Gesture::UP, 0.0, 0.0),
+            Some(RoomEvent::Command(RoomCommand::OnOff { node_id: 2, endpoint: 1, on: true }))
+        );
     }
 
     #[test]
