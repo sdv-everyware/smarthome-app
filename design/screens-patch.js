@@ -12,8 +12,8 @@
 // them (harry's visibility customization); the header and the bottom bar stay. Nothing is
 // hidden in Figma: the screens are visible frames in prototype-patch.js.
 //
-// Rooms: the room tabs (#tabs, 4), the room's name and summary, up to 8 device tiles (#tile in
-// the slots #rooms/tile-<i>, 4 a row; a tap opens the device's sheet), the room's scenes
+// Rooms: the room tabs (#tabs, 4), the room's name and summary, up to 6 device tiles (#tile size
+// wide in the slots #rooms/tile-<i>, 2 a row; a tap opens the device's sheet), the room's scenes
 // (#button secondary). Automations: the scenes and the recent activity as the user's original
 // design draws them (the Backup block on the Components page, copied), and the routines, a
 // list of #list-item kind toggle with "+ Add".
@@ -28,9 +28,9 @@ const ROOT = '#smarthome-root';
 const SCREEN_W = 1920, SCREEN_H = 1080;
 // the content area of the dashboard: Home console, below the header, above the bottom bar
 const CONTENT_X = 48, CONTENT_Y = 128, CONTENT_W = 1824, CONTENT_H = 788;
-// Rooms: tiles 438 x 248, 4 a row, 24 apart
-const TILE_W = 438, TILE_H = 248, TILE_GAP = 24, TILES = 8, TILES_Y = 168;
-const SCENES_Y = TILES_Y + 2 * TILE_H + TILE_GAP + 28;
+// Rooms: wide tiles 900 x 160, 2 a row, 24 apart, three rows
+const TILE_W = 900, TILE_H = 160, TILE_GAP = 24, TILE_COLS = 2, TILES = 6, TILES_Y = 168;
+const SCENES_Y = TILES_Y + 3 * TILE_H + 2 * TILE_GAP + 28;
 // Automations: the Backup's column (512) on the left, the routines (#list-item wide, 960) on
 // the right; rows 72 + 8, the list as high as the column below its heading (744)
 const LEFT_W = 512, RIGHT_X = 592, LIST_W = 960, ROW_H = 72, ROW_GAP = 8, LIST_Y = 44, LIST_H = 744;
@@ -38,9 +38,11 @@ const LEFT_W = 512, RIGHT_X = 592, LIST_W = 960, ROW_H = 72, ROW_GAP = 8, LIST_Y
 const ROOM_TABS = ['Living room', 'Entryway', 'Bedroom', 'Office'];
 // the preview: the Bedroom, consistent with the dashboard and tools/matter-generator
 const BEDROOM = [
-  { kind: 'slider', symbol: 'bed-double', title: 'Ceiling light', subtitle: 'On · dimmable', value: '65 %' },
-  { kind: 'toggle', symbol: 'bed-double', title: 'Bedside lamp', subtitle: 'On/off light', value: 'Off' },
-  { kind: 'stepper', symbol: 'house', title: 'Bedroom climate', subtitle: 'Heating to 22°', value: '22°' },
+  { kind: 'slider', symbol: 'lightbulb', title: 'Ceiling light', subtitle: 'On · dimmable', value: '65 %' },
+  { kind: 'toggle', symbol: 'lightbulb', title: 'Bedside lamp', subtitle: 'On/off light', value: 'Off' },
+  { kind: 'stepper', symbol: 'thermometer', title: 'Bedroom climate', subtitle: '21.4° now', value: '22°' },
+  { kind: 'slider', symbol: 'blinds', title: 'Blinds', subtitle: 'Blinds', value: '60 % open' },
+  { kind: 'info', symbol: 'door-open', title: 'Balcony door', subtitle: 'Door', value: 'Closed' },
 ];
 const ROOM_SCENES = ['Evening', 'Reading', 'All off'];
 const ROUTINES = [
@@ -141,7 +143,7 @@ module.exports = function patch(msg, helpers) {
   const scene = variantOf('#button', 'kind=secondary, state=default, size=regular');
   const add = variantOf('#button', 'kind=ghost, state=default, size=compact');
   const routineRow = variantOf('#list-item', 'state=default, kind=toggle, lines=two, size=wide');
-  const tileOf = kind => variantOf('#tile', `kind=${kind}, state=default`);
+  const tileOf = kind => variantOf('#tile', `kind=${kind}, state=default, size=wide`);
 
   let y = lib.size.y + 80;
   const roomsSet = A.componentSet(lib, '#rooms-screen', 80, y, [['state', ['hidden', 'shown']]], CONTENT_W, CONTENT_H, 0, 48, (s, v) => {
@@ -150,14 +152,14 @@ module.exports = function patch(msg, helpers) {
       textOverride(tabs4, `#tabs/tab-${i + 1}/label`, t), textOverride(tabs4, `#tabs/tab-${i + 1}/label-selected`, t)]).flat(), ...lit(tabs4, 4, 3)]);
     text(c, '#rooms/title', 0, 84, 900, 34, 'Bedroom', 28, FONT.semibold, C.ink);
     text(c, '#rooms/summary', 0, 124, 900, 20, '21° · 46 % · 2 of 3 on', 16, FONT.regular, C.ink2);
-    // the tiles: slots 4 a row; the preview fills the Bedroom's three, the code fills and hides the rest
+    // the tiles: slots 2 a row; the preview fills the Bedroom's, the code fills and hides the rest
     for (let i = 0; i < TILES; i++) {
-      const tx = (i % 4) * (TILE_W + TILE_GAP), ty = TILES_Y + Math.floor(i / 4) * (TILE_H + TILE_GAP);
+      const tx = (i % TILE_COLS) * (TILE_W + TILE_GAP), ty = TILES_Y + Math.floor(i / TILE_COLS) * (TILE_H + TILE_GAP);
       const d = BEDROOM[i];
       if (!d) { frame(c, `#rooms/tile-${i + 1}`, tx, ty, TILE_W, TILE_H); continue; }
       const t = tileOf(d.kind);
       // the device's symbol lit, the others at 0 (the tile stacks every #symbol glyph)
-      const symbols = ['house', 'door-open', 'bed-double', 'armchair', 'droplets'].map(icon => ({ guidPath: { guids: [findIn(t, `#tile/symbol/${icon}`).guid] }, opacity: icon === d.symbol ? 1 : 0 }));
+      const symbols = kids(key(findIn(t, '#tile/symbol').guid)).map(n => n.name.slice('#tile/symbol/'.length)).map(icon => ({ guidPath: { guids: [findIn(t, `#tile/symbol/${icon}`).guid] }, opacity: icon === d.symbol ? 1 : 0 }));
       slotted(c, `#rooms/tile-${i + 1}`, tx, ty, t, [
         textOverride(t, '#tile/title', d.title), textOverride(t, '#tile/subtitle', d.subtitle), textOverride(t, '#tile/value', d.value), ...symbols]);
     }

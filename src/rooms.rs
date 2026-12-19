@@ -26,12 +26,13 @@
 use everyware_ui::gesture::Gesture;
 use everyware_ui::symbol::SymbolIcon;
 use everyware_ui::tabs::Tabs;
-use everyware_ui::tile::{Tile, TileEvent, TileKind};
+use everyware_ui::tile::{Tile, TileEvent, TileKind, TileSize};
 use std::time::{Duration, Instant};
 
-/// The most room tabs (#tabs has 2 to 4) and tiles of a room (the design's slots).
+/// The most room tabs (#tabs has 2 to 4) and tiles of a room (the design's slots: wide tiles,
+/// two in a row, three rows).
 pub const MAX_ROOMS: usize = 4;
-pub const MAX_TILES: usize = 8;
+pub const MAX_TILES: usize = 6;
 /// How long a sent command keeps the device's reports off its tile at most (the Matter bundle
 /// answers a command within 20 s).
 pub const PENDING: Duration = Duration::from_secs(25);
@@ -46,6 +47,11 @@ pub const DIMMABLE_LIGHT: u32 = 0x0101;
 pub const THERMOSTAT: u32 = 0x0301;
 pub const FAN: u32 = 0x002B;
 pub const HUMIDITY_SENSOR: u32 = 0x0307;
+pub const PLUG: u32 = 0x010A;
+pub const WINDOW_COVERING: u32 = 0x0202;
+pub const CONTACT_SENSOR: u32 = 0x0015;
+pub const WATER_LEAK_DETECTOR: u32 = 0x0043;
+pub const TEMPERATURE_SENSOR: u32 = 0x0302;
 
 /// A device of the house as the Rooms tab needs it: one endpoint of a node.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -70,6 +76,15 @@ pub struct RoomEndpoint {
     pub humidity: Option<f32>,
     /// Fan Control's mode ("Low", "Medium", "High" ...).
     pub fan_mode: Option<String>,
+    /// Window Covering: how far it is closed, 0..100, and whether it moves.
+    pub closed_percent: Option<f32>,
+    pub moving: bool,
+    /// Boolean State: a contact sensor's contact (closed), a leak detector's leak.
+    pub boolean_state: Option<bool>,
+    /// Temperature Measurement.
+    pub temperature_c: Option<f32>,
+    /// Electrical Power Measurement, watts.
+    pub power_w: Option<f32>,
 }
 
 impl RoomEndpoint {
@@ -87,19 +102,39 @@ impl RoomEndpoint {
         }
     }
 
-    /// The tile's kind; None for a device without a control on a tile (a sensor).
+    /// The tile's kind: the control, a reading for a sensor; None for a device the panel does
+    /// not know.
     fn kind(&self) -> Option<TileKind> {
         match self.device_type {
-            ON_OFF_LIGHT => Some(TileKind::Toggle),
-            DIMMABLE_LIGHT => Some(TileKind::Slider),
+            ON_OFF_LIGHT | PLUG => Some(TileKind::Toggle),
+            DIMMABLE_LIGHT | WINDOW_COVERING => Some(TileKind::Slider),
             THERMOSTAT => Some(TileKind::Stepper),
             FAN => Some(TileKind::Segmented),
+            CONTACT_SENSOR | WATER_LEAK_DETECTOR | TEMPERATURE_SENSOR | HUMIDITY_SENSOR => Some(TileKind::Info),
             _ => None,
         }
     }
 
+    /// The covering's tile shows how far it is open (the slider: 100 is open).
+    fn open_percent(&self) -> Option<f32> {
+        self.closed_percent.map(|c| (100.0 - c).clamp(0.0, 100.0))
+    }
+
     fn is_light(&self) -> bool {
         matches!(self.device_type, ON_OFF_LIGHT | DIMMABLE_LIGHT)
+    }
+
+    /// Counted in "N of M on": lights, plugs and fans; a thermostat or a sensor is never "on".
+    fn is_switchable(&self) -> bool {
+        self.is_light() || matches!(self.device_type, PLUG | FAN)
+    }
+
+    /// A fan runs while it reports a mode other than off.
+    fn is_on(&self) -> bool {
+        match self.device_type {
+            FAN => self.fan_mode.as_deref().is_some_and(|m| !m.eq_ignore_ascii_case("off")),
+            _ => self.on == Some(true),
+        }
     }
 }
 
@@ -107,10 +142,10 @@ impl RoomEndpoint {
 /// devices by.
 pub fn default_room(device_type: u32) -> &'static str {
     match device_type {
-        THERMOSTAT | HUMIDITY_SENSOR => "Living room",
-        ON_OFF_LIGHT => "Entryway",
+        THERMOSTAT | HUMIDITY_SENSOR | TEMPERATURE_SENSOR | WINDOW_COVERING => "Living room",
+        ON_OFF_LIGHT | CONTACT_SENSOR | WATER_LEAK_DETECTOR => "Entryway",
         DIMMABLE_LIGHT => "Bedroom",
-        FAN => "Office",
+        FAN | PLUG => "Office",
         _ => "Other",
     }
 }
@@ -123,19 +158,50 @@ fn default_name(device_type: u32) -> &'static str {
         THERMOSTAT => "Thermostat",
         FAN => "Fan",
         HUMIDITY_SENSOR => "Humidity",
+        PLUG => "Plug",
+        WINDOW_COVERING => "Blinds",
+        CONTACT_SENSOR => "Door",
+        WATER_LEAK_DETECTOR => "Leak sensor",
+        TEMPERATURE_SENSOR => "Temperature",
         _ => "Device",
     }
 }
 
-fn symbol(device_type: u32, room: &str) -> SymbolIcon {
-    match (device_type, room) {
-        (HUMIDITY_SENSOR, _) => SymbolIcon::Droplets,
-        (THERMOSTAT, _) => SymbolIcon::House,
-        (_, "Living room") => SymbolIcon::Armchair,
-        (_, "Entryway") => SymbolIcon::DoorOpen,
-        (_, "Bedroom") => SymbolIcon::BedDouble,
+/// The tile's symbol: the kind of device.
+fn symbol(device_type: u32) -> SymbolIcon {
+    match device_type {
+        ON_OFF_LIGHT | DIMMABLE_LIGHT => SymbolIcon::Lightbulb,
+        FAN => SymbolIcon::Fan,
+        THERMOSTAT | TEMPERATURE_SENSOR => SymbolIcon::Thermometer,
+        HUMIDITY_SENSOR | WATER_LEAK_DETECTOR => SymbolIcon::Droplets,
+        PLUG => SymbolIcon::Plug,
+        WINDOW_COVERING => SymbolIcon::Blinds,
+        CONTACT_SENSOR => SymbolIcon::DoorOpen,
         _ => SymbolIcon::House,
     }
+}
+
+/// What a sensor is, under its name.
+fn sensor_word(device_type: u32) -> &'static str {
+    match device_type {
+        CONTACT_SENSOR => "Contact sensor",
+        WATER_LEAK_DETECTOR => "Water leak",
+        TEMPERATURE_SENSOR => "Temperature sensor",
+        HUMIDITY_SENSOR => "Humidity sensor",
+        _ => "Sensor",
+    }
+}
+
+/// A sensor's reading as its tile shows it; "—" while it has none.
+fn reading(e: &RoomEndpoint) -> String {
+    let reading = match e.device_type {
+        CONTACT_SENSOR => e.boolean_state.map(|closed| if closed { "Closed" } else { "Open" }.to_string()),
+        WATER_LEAK_DETECTOR => e.boolean_state.map(|leak| if leak { "Leak" } else { "Dry" }.to_string()),
+        TEMPERATURE_SENSOR => e.temperature_c.map(|c| format!("{c:.1}°")),
+        HUMIDITY_SENSOR => e.humidity.map(|h| format!("{h:.0} %")),
+        _ => None,
+    };
+    reading.unwrap_or_else(|| "—".to_string())
 }
 
 fn degrees(c: f32) -> String {
@@ -143,12 +209,22 @@ fn degrees(c: f32) -> String {
 }
 
 /// A tile for the device as it reports itself; None for a device without a tile.
-fn tile_of(e: &RoomEndpoint, room: &str) -> Option<Tile> {
+fn tile_of(e: &RoomEndpoint) -> Option<Tile> {
     let kind = e.kind()?;
     let title = if e.name.trim().is_empty() { default_name(e.device_type).to_string() } else { e.name.trim().to_string() };
     let on = e.on.unwrap_or(false);
     let (subtitle, value) = match kind {
+        TileKind::Toggle if e.device_type == PLUG => {
+            let draw = e.power_w.filter(|_| on).map_or_else(|| "Plug".to_string(), |w| format!("Plug · {w:.0} W"));
+            (draw, if on { "On" } else { "Off" }.to_string())
+        }
         TileKind::Toggle => ("On/off light".to_string(), if on { "On" } else { "Off" }.to_string()),
+        TileKind::Slider if e.device_type == WINDOW_COVERING => {
+            // an unnamed covering is titled "Blinds" already: its value alone says how far it is open
+            let state = if e.moving { "Moving" } else if e.name.trim().is_empty() { "" } else { "Blinds" };
+            (state.to_string(), e.open_percent().map_or_else(|| "—".to_string(), open_label))
+        }
+        TileKind::Info => (sensor_word(e.device_type).to_string(), reading(e)),
         TileKind::Slider => {
             let percent = if on { e.level.unwrap_or(0.0).round() } else { 0.0 };
             (format!("{} · dimmable", if on { "On" } else { "Off" }), format!("{percent} %"))
@@ -160,9 +236,13 @@ fn tile_of(e: &RoomEndpoint, room: &str) -> Option<Tile> {
         _ => ("Fan".to_string(), fan_label(e.fan_mode.as_deref()).unwrap_or("—").to_string()),
     };
     let subtitle = if e.online { subtitle } else { "Offline".to_string() };
-    let mut tile = Tile::new(kind, symbol(e.device_type, room), title, subtitle).value(value);
+    let mut tile = Tile::new(kind, symbol(e.device_type), title, subtitle).value(value).sized(TileSize::Wide);
     tile.toggle.set(on);
-    tile.slider.value = if on { e.level.unwrap_or(0.0) } else { 0.0 };
+    tile.slider.value = match e.device_type {
+        WINDOW_COVERING => e.open_percent().unwrap_or(0.0),
+        _ if on => e.level.unwrap_or(0.0),
+        _ => 0.0,
+    };
     if kind == TileKind::Segmented {
         tile.segmented = everyware_ui::segmented::Segmented::new(FAN_MODES);
         if let Some(i) = fan_label(e.fan_mode.as_deref()).and_then(|l| FAN_MODES.iter().position(|m| *m == l)) {
@@ -171,6 +251,11 @@ fn tile_of(e: &RoomEndpoint, room: &str) -> Option<Tile> {
     }
     tile.press.enabled = e.online;
     Some(tile)
+}
+
+/// "60 % open", the covering's value.
+fn open_label(open: f32) -> String {
+    format!("{} % open", open.round())
 }
 
 /// The fan's mode as its tile names it ("Medium" is "Med").
@@ -212,20 +297,28 @@ pub struct Room {
 }
 
 impl Room {
-    /// "21° · 46 % · 2 of 3 on": the room's temperature and humidity when a device reports them,
-    /// and how many of its lights are on.
+    /// "Leak · 21° · 46 % · 2 of 3 on · 1 open": a leak first, the room's temperature and
+    /// humidity when a device reports them, how many of its lights, plugs and fans are on and how many of its
+    /// doors and windows are open.
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
-        if let Some(c) = self.all.iter().find_map(|e| e.local_c) {
+        if self.all.iter().any(|e| e.device_type == WATER_LEAK_DETECTOR && e.boolean_state == Some(true)) {
+            parts.push("Leak".to_string());
+        }
+        if let Some(c) = self.all.iter().find_map(|e| e.local_c).or_else(|| self.all.iter().find_map(|e| e.temperature_c)) {
             parts.push(degrees(c));
         }
         if let Some(h) = self.all.iter().find_map(|e| e.humidity) {
             parts.push(format!("{h:.0} %"));
         }
-        let lights: Vec<&RoomEndpoint> = self.all.iter().filter(|e| e.is_light()).collect();
-        if !lights.is_empty() {
-            let on = lights.iter().filter(|e| e.on == Some(true)).count();
-            parts.push(format!("{on} of {} on", lights.len()));
+        let switchable: Vec<&RoomEndpoint> = self.all.iter().filter(|e| e.is_switchable()).collect();
+        if !switchable.is_empty() {
+            let on = switchable.iter().filter(|e| e.is_on()).count();
+            parts.push(format!("{on} of {} on", switchable.len()));
+        }
+        let open = self.all.iter().filter(|e| e.device_type == CONTACT_SENSOR && e.boolean_state == Some(false)).count();
+        if open > 0 {
+            parts.push(format!("{open} open"));
         }
         if parts.is_empty() {
             if self.all.is_empty() { "No devices" } else { "Nothing to report" }.to_string()
@@ -253,6 +346,9 @@ pub enum RoomCommand {
     Setpoint { node_id: u64, endpoint: u32, celsius: f32 },
     /// "Low", "Medium", "High".
     FanMode { node_id: u64, endpoint: u32, mode: String },
+    /// A window covering to this much closed, 0..100 (0 is open, 100 closed: Open and Close,
+    /// which a covering without a position takes too).
+    Cover { node_id: u64, endpoint: u32, closed_percent: u32 },
 }
 
 impl RoomCommand {
@@ -261,7 +357,8 @@ impl RoomCommand {
             RoomCommand::OnOff { node_id, endpoint, .. }
             | RoomCommand::Level { node_id, endpoint, .. }
             | RoomCommand::Setpoint { node_id, endpoint, .. }
-            | RoomCommand::FanMode { node_id, endpoint, .. } => (*node_id, *endpoint),
+            | RoomCommand::FanMode { node_id, endpoint, .. }
+            | RoomCommand::Cover { node_id, endpoint, .. } => (*node_id, *endpoint),
         }
     }
 }
@@ -278,6 +375,9 @@ pub struct Rooms {
     /// The device under the finger since its DOWN: the gesture's MOVE and UP go to it even when
     /// a report in between moved its tile to another slot.
     held: Option<(u64, u32)>,
+    /// The coverings sent somewhere and when: while one reports it moves its slider stays where
+    /// the finger left it, not on the positions it passes (PENDING ends the wait too).
+    driving: Vec<((u64, u32), Instant)>,
 }
 
 impl Rooms {
@@ -295,6 +395,12 @@ impl Rooms {
     /// devices; a tile with a command in flight (or under the finger) keeps its control.
     pub fn update(&mut self, endpoints: &[RoomEndpoint], now: Instant) {
         self.pending.retain(|(_, at)| now.duration_since(*at) < PENDING);
+        let pending = &self.pending;
+        // a covering that reports it stopped (and has no command in flight) is there
+        self.driving.retain(|(k, at)| {
+            now.duration_since(*at) < PENDING
+                && (pending.iter().any(|(p, _)| p == k) || endpoints.iter().any(|e| e.key() == *k && e.moving))
+        });
         let chosen = self.selected().map(|r| r.name.clone());
         let before = std::mem::take(&mut self.rooms);
         for e in endpoints {
@@ -310,14 +416,16 @@ impl Rooms {
             if room.devices.len() >= MAX_TILES {
                 continue;
             }
-            let Some(mut tile) = tile_of(e, &name) else { continue };
+            let Some(mut tile) = tile_of(e) else { continue };
             let old = before.iter().flat_map(|r| &r.devices).find(|d| d.device.key() == e.key());
             let mut pending_setpoint = None;
             if let Some(old) = old {
                 tile.press = old.tile.press;
                 tile.press.enabled = e.online;
                 // a command in flight, or the finger on it (its control's press too)
-                let busy = self.pending.iter().any(|(k, _)| *k == e.key()) || self.held == Some(e.key()) || old.tile.slider.dragging();
+                // a covering answers at once and then drives: its slider waits until it stops
+                let driving = self.driving.iter().any(|(k, _)| *k == e.key());
+                let busy = self.pending.iter().any(|(k, _)| *k == e.key()) || self.held == Some(e.key()) || old.tile.slider.dragging() || driving;
                 if busy {
                     (tile.toggle, tile.slider, tile.segmented, tile.value) =
                         (old.tile.toggle, old.tile.slider, old.tile.segmented.clone(), old.tile.value.clone());
@@ -375,8 +483,16 @@ impl Rooms {
                 RoomCommand::OnOff { node_id, endpoint, on }
             }
             TileEvent::Moving(v) => {
-                d.tile.value = format!("{} %", v.round());
+                d.tile.value = if d.device.device_type == WINDOW_COVERING { open_label(v) } else { format!("{} %", v.round()) };
                 return None;
+            }
+            TileEvent::Level(v) if d.device.device_type == WINDOW_COVERING => {
+                // a covering without a position takes Open and Close only: the nearer end
+                let v = if d.device.closed_percent.is_none() { if v >= 50.0 { 100.0 } else { 0.0 } } else { v };
+                d.tile.value = open_label(v);
+                self.driving.retain(|(k, _)| *k != key);
+                self.driving.push((key, Instant::now()));
+                RoomCommand::Cover { node_id, endpoint, closed_percent: (100.0 - v.round()).clamp(0.0, 100.0) as u32 }
             }
             TileEvent::Level(v) => {
                 d.tile.value = format!("{} %", v.round());
@@ -458,8 +574,8 @@ mod tests {
     #[test]
     fn a_node_names_its_tile_slot() {
         assert_eq!(tile_index("#rooms/tile-1"), Some(0));
-        assert_eq!(tile_index("#rooms/tile-8/#tile/toggle"), Some(7));
-        assert_eq!(tile_index("#rooms/tile-9"), None);
+        assert_eq!(tile_index("#rooms/tile-6/#tile/toggle"), Some(5));
+        assert_eq!(tile_index("#rooms/tile-7"), None);
         assert_eq!(tile_index("#rooms/tile-0"), None);
         assert_eq!(tile_index("#rooms/tabs/#tabs/tab-1"), None);
         assert_eq!(tile_index("#bedroom/dimmer"), None);
@@ -491,14 +607,126 @@ mod tests {
     }
 
     #[test]
-    fn a_room_shows_at_most_eight_tiles_and_sensors_have_none() {
+    fn a_room_shows_at_most_six_wide_tiles_and_a_sensor_its_reading() {
         let mut rooms = Rooms::default();
-        let mut devices: Vec<_> = (1..=10).map(|i| light(i, "Hall", false)).collect();
-        devices.push(RoomEndpoint { node_id: 20, endpoint: 2, device_type: HUMIDITY_SENSOR, room: "Hall".into(), online: true, humidity: Some(46.0), ..Default::default() });
+        let mut devices = vec![sensor(20, HUMIDITY_SENSOR, "Hall", |e| e.humidity = Some(46.0))];
+        devices.extend((1..=10).map(|i| light(i, "Hall", false)));
         rooms.update(&devices, Instant::now());
         let hall = rooms.selected().unwrap();
         assert_eq!((hall.devices.len(), hall.all.len()), (MAX_TILES, 11));
+        let tile = &hall.devices[0].tile;
+        assert_eq!((tile.kind, tile.size, tile.value.as_str(), tile.symbol), (TileKind::Info, TileSize::Wide, "46 %", SymbolIcon::Droplets));
+        assert_eq!(hall.devices[1].tile.symbol, SymbolIcon::Lightbulb);
         assert_eq!(hall.summary(), "46 % · 0 of 10 on");
+    }
+
+    fn sensor(node: u64, device_type: u32, room: &str, set: impl Fn(&mut RoomEndpoint)) -> RoomEndpoint {
+        let mut e = RoomEndpoint { node_id: node, endpoint: 1, device_type, room: room.to_string(), online: true, ..Default::default() };
+        set(&mut e);
+        e
+    }
+
+    #[test]
+    fn sensors_show_their_reading_and_the_summary_warns() {
+        let door = |closed| sensor(1, CONTACT_SENSOR, "A", move |e| e.boolean_state = Some(closed));
+        let leak = |wet| sensor(2, WATER_LEAK_DETECTOR, "A", move |e| e.boolean_state = Some(wet));
+        let temperature = sensor(3, TEMPERATURE_SENSOR, "A", |e| e.temperature_c = Some(19.46));
+        let mut rooms = Rooms::default();
+        rooms.update(&[door(true), leak(false), temperature.clone(), sensor(4, CONTACT_SENSOR, "A", |_| {})], Instant::now());
+        let a = rooms.selected().unwrap();
+        let values: Vec<&str> = a.devices.iter().map(|d| d.tile.value.as_str()).collect();
+        assert_eq!(values, ["Closed", "Dry", "19.5°", "—"]);
+        assert_eq!(a.summary(), "19°");
+        rooms.update(&[door(false), leak(true), temperature], Instant::now());
+        assert_eq!(rooms.selected().unwrap().summary(), "Leak · 19° · 1 open");
+        // a sensor's tile has no control: a tap on it opens the device
+        assert_eq!(tap(&mut rooms, 0, Some("#tile/toggle")), None);
+        assert_eq!(tap(&mut rooms, 0, None), Some(RoomEvent::Open { node_id: 1, endpoint: 1 }));
+    }
+
+    #[test]
+    fn a_plug_switches_and_shows_its_power_while_on() {
+        let plug = |on| sensor(7, PLUG, "A", move |e| (e.on, e.power_w) = (Some(on), Some(11.6)));
+        let mut rooms = Rooms::default();
+        rooms.update(&[plug(true)], Instant::now());
+        let tile = &rooms.selected().unwrap().devices[0].tile;
+        assert_eq!((tile.kind, tile.subtitle.as_str(), tile.value.as_str(), tile.symbol), (TileKind::Toggle, "Plug · 12 W", "On", SymbolIcon::Plug));
+        assert_eq!(tap(&mut rooms, 0, Some("#tile/toggle")), Some(RoomEvent::Command(RoomCommand::OnOff { node_id: 7, endpoint: 1, on: false })));
+        rooms.update(&[plug(false)], Instant::now());
+        assert_eq!(rooms.selected().unwrap().devices[0].tile.subtitle, "Plug");
+        // a plug counts in "N of M on" like a light
+        assert_eq!(rooms.selected().unwrap().summary(), "0 of 1 on");
+        rooms.update(&[plug(true)], Instant::now());
+        assert_eq!(rooms.selected().unwrap().summary(), "1 of 1 on");
+    }
+
+    #[test]
+    fn blinds_show_how_far_they_are_open_and_the_slider_moves_them() {
+        let blinds = |closed, moving| sensor(9, WINDOW_COVERING, "A", move |e| (e.closed_percent, e.moving) = (Some(closed), moving));
+        let mut rooms = Rooms::default();
+        rooms.update(&[blinds(40.0, false)], Instant::now());
+        let tile = &rooms.selected().unwrap().devices[0].tile;
+        // unnamed: titled "Blinds", so the supporting text does not say it again
+        assert_eq!((tile.title.as_str(), tile.kind, tile.subtitle.as_str(), tile.value.as_str(), tile.slider.value, tile.symbol), ("Blinds", TileKind::Slider, "", "60 % open", 60.0, SymbolIcon::Blinds));
+        let up = |x: f32| Gesture::Up { x, y: 0.0, inside: true, velocity: 0.0, velocity_x: 0.0 };
+        let slide = |rooms: &mut Rooms, x: f32| {
+            assert_eq!(rooms.on_tile(0, Some("#tile/slider"), Gesture::down(x, 0.0), 0.0, 0.0), None);
+            rooms.on_tile(0, Some("#tile/slider"), up(x), 0.0, 0.0)
+        };
+        // all the way right: open; all the way left: closed
+        assert_eq!(slide(&mut rooms, 1000.0), Some(RoomEvent::Command(RoomCommand::Cover { node_id: 9, endpoint: 1, closed_percent: 0 })));
+        assert_eq!(rooms.selected().unwrap().devices[0].tile.value, "100 % open");
+        assert_eq!(slide(&mut rooms, 0.0), Some(RoomEvent::Command(RoomCommand::Cover { node_id: 9, endpoint: 1, closed_percent: 100 })));
+        rooms.update(&[blinds(70.0, true)], Instant::now());
+        assert_eq!(rooms.selected().unwrap().devices[0].tile.subtitle, "Moving");
+        // without a position: no value, the slider at the left
+        rooms.update(&[sensor(9, WINDOW_COVERING, "A", |_| {})], Instant::now());
+        assert_eq!(rooms.selected().unwrap().devices[0].tile.value, "—");
+    }
+
+    #[test]
+    fn blinds_without_a_position_go_to_the_nearer_end_only() {
+        let mut rooms = Rooms::default();
+        rooms.update(&[sensor(9, WINDOW_COVERING, "A", |_| {})], Instant::now());
+        let up = |x: f32| Gesture::Up { x, y: 0.0, inside: true, velocity: 0.0, velocity_x: 0.0 };
+        let mut slide = |x: f32| {
+            rooms.on_tile(0, Some("#tile/slider"), Gesture::down(x, 0.0), 0.0, 0.0);
+            rooms.on_tile(0, Some("#tile/slider"), up(x), 0.0, 0.0)
+        };
+        // the track's middle is near x 145 (TILE_PAD + TILE_SLIDER_W / 2): right of it Open, left
+        // Close, never a Lift the covering cannot take
+        for (x, closed) in [(170.0, 0), (120.0, 100), (1000.0, 0), (0.0, 100)] {
+            match slide(x) {
+                Some(RoomEvent::Command(RoomCommand::Cover { closed_percent, .. })) => assert_eq!(closed_percent, closed, "x {x}"),
+                other => panic!("x {x}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_moving_covering_keeps_the_slider_where_the_finger_left_it() {
+        let blinds = |closed, moving| sensor(9, WINDOW_COVERING, "A", move |e| (e.closed_percent, e.moving) = (Some(closed), moving));
+        let t0 = Instant::now();
+        let mut rooms = Rooms::default();
+        rooms.update(&[blinds(100.0, false)], t0);
+        rooms.on_tile(0, Some("#tile/slider"), Gesture::down(1000.0, 0.0), 0.0, 0.0);
+        let up = Gesture::Up { x: 1000.0, y: 0.0, inside: true, velocity: 0.0, velocity_x: 0.0 };
+        assert!(rooms.on_tile(0, Some("#tile/slider"), up, 0.0, 0.0).is_some());
+        rooms.sent((9, 1), t0);
+        // the answer comes at once; the covering still drives through 70 % closed
+        rooms.answered((9, 1));
+        rooms.update(&[blinds(70.0, true)], t0);
+        assert_eq!(rooms.selected().unwrap().devices[0].tile.value, "100 % open");
+        // stopped: the tile follows the device again
+        rooms.update(&[blinds(0.0, false)], t0);
+        rooms.update(&[blinds(5.0, false)], t0);
+        assert_eq!(rooms.selected().unwrap().devices[0].tile.value, "95 % open");
+    }
+
+    #[test]
+    fn a_leak_sensor_without_a_room_goes_to_the_entryway() {
+        assert_eq!(default_room(WATER_LEAK_DETECTOR), "Entryway");
+        assert_eq!(default_room(CONTACT_SENSOR), "Entryway");
     }
 
     #[test]
@@ -506,6 +734,16 @@ mod tests {
         let room = Room { all: vec![thermostat(1, ""), light(2, "", true), dimmer(3, "", 0.0)], ..Default::default() };
         assert_eq!(room.summary(), "21° · 1 of 2 on");
         assert_eq!(Room::default().summary(), "No devices");
+    }
+
+    #[test]
+    fn a_running_fan_counts_as_on_a_thermostat_never() {
+        let fan = |mode: &str| RoomEndpoint { node_id: 5, endpoint: 1, device_type: FAN, room: "A".into(), online: true, fan_mode: Some(mode.into()), ..Default::default() };
+        let mut rooms = Rooms::default();
+        rooms.update(&[light(1, "A", false), thermostat(4, "A"), fan("High")], Instant::now());
+        assert!(rooms.selected().unwrap().summary().ends_with("1 of 2 on"));
+        rooms.update(&[light(1, "A", false), thermostat(4, "A"), fan("Off")], Instant::now());
+        assert!(rooms.selected().unwrap().summary().ends_with("0 of 2 on"));
     }
 
     #[test]

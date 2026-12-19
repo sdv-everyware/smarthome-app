@@ -22,7 +22,7 @@ use everyware_ui::slider::SliderEvent;
 use everyware_ui::toggle::ToggleEvent;
 use everyware_ui::Gesture;
 use everyware_catalog::matter::MatterDevices;
-use everyware_catalog::matter_service::{MatterCommand, MatterMoveToLevel, MatterRename, MatterSetFanMode, MatterSetOnOff, MatterSetSetpoint};
+use everyware_catalog::matter_service::{MatterCommand, MatterMoveCover, MatterMoveToLevel, MatterRename, MatterSetFanMode, MatterSetOnOff, MatterSetSetpoint};
 use everyware_catalog::calendar::Agenda;
 use everyware_catalog::weather::Weather;
 use std::time::Instant;
@@ -306,6 +306,18 @@ fn matter_command(command: &crate::rooms::RoomCommand) -> everyware_catalog::mat
             let mut r = MatterSetFanMode::new();
             (r.node_id, r.endpoint, r.mode) = (*node_id, *endpoint, mode.clone());
             Command::SetFanMode(r)
+        }
+        RoomCommand::Cover { node_id, endpoint, closed_percent } => {
+            // the ends as Open and Close: a covering without a position takes those only
+            let mut r = MatterMoveCover::new();
+            (r.node_id, r.endpoint, r.lift_closed_percent) = (*node_id, *endpoint, *closed_percent);
+            r.action = match closed_percent {
+                0 => "Open",
+                100 => "Close",
+                _ => "Lift",
+            }
+            .to_string();
+            Command::MoveCover(r)
         }
     }
 }

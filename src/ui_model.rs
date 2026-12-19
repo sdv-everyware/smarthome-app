@@ -278,8 +278,6 @@ ui_model! {
     rooms_tile_4: Slot = "#rooms/tile-4" ["SlotCustomizer"];
     rooms_tile_5: Slot = "#rooms/tile-5" ["SlotCustomizer"];
     rooms_tile_6: Slot = "#rooms/tile-6" ["SlotCustomizer"];
-    rooms_tile_7: Slot = "#rooms/tile-7" ["SlotCustomizer"];
-    rooms_tile_8: Slot = "#rooms/tile-8" ["SlotCustomizer"];
     automations_variant: Variant = "#automations" = Variant("state=shown".to_string());
     // --wayland-zones: the tile's picture shows camera-app's still (a zone) while camera-app is
     // connected (camera.rs). A frame, not a rectangle (dashboard-patch.js): harry draws an

@@ -242,10 +242,8 @@ fn present_rooms(model: &mut UiModel, rooms: &crate::rooms::Rooms) {
         &mut model.rooms_tile_4,
         &mut model.rooms_tile_5,
         &mut model.rooms_tile_6,
-        &mut model.rooms_tile_7,
-        &mut model.rooms_tile_8,
     ];
-    let empty = Tile::default();
+    let empty = Tile::default().sized(everyware_ui::tile::TileSize::Wide);
     for (i, field) in tiles.into_iter().enumerate() {
         let name = format!("#rooms/tile-{}", i + 1);
         *field = match room.and_then(|r| r.devices.get(i)) {

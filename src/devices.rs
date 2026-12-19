@@ -479,6 +479,11 @@ pub fn room_endpoints(report: &MatterDevices) -> Vec<crate::rooms::RoomEndpoint>
                 setpoint_limits: t.map(|t| (t.min_heat_setpoint_c, t.max_heat_setpoint_c)).filter(|(lo, hi)| lo < hi),
                 humidity: e.humidity.as_ref().filter(|h| h.known).map(|h| h.percent),
                 fan_mode: e.fan.as_ref().map(|f| f.mode.clone()).filter(|m| !m.is_empty()),
+                closed_percent: e.cover.as_ref().filter(|c| c.known).map(|c| c.lift_closed_percent),
+                moving: e.cover.as_ref().is_some_and(|c| c.moving),
+                boolean_state: e.boolean_state.as_ref().map(|b| b.state),
+                temperature_c: e.temperature.as_ref().filter(|t| t.known).map(|t| t.celsius),
+                power_w: e.power.as_ref().filter(|w| w.known).map(|w| w.watts),
             }
         })
         .collect()
