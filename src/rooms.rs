@@ -373,7 +373,9 @@ impl Rooms {
                 let (lo, hi) = d.device.setpoint_limits.unwrap_or(SETPOINT);
                 // the value the tile shows (a step in flight), else the device's
                 let now = d.tile.value.trim_end_matches('°').parse::<f32>().ok().or(d.device.setpoint_c).unwrap_or(21.0);
-                let celsius = (now.round() + f32::from(step)).clamp(lo.ceil(), hi.floor());
+                // whole degrees inside the device's limits (max/min: limits closer than a degree
+                // must not panic as clamp would)
+                let celsius = (now.round() + f32::from(step)).min(hi.floor()).max(lo.ceil().min(hi));
                 d.tile.value = degrees(celsius);
                 RoomCommand::Setpoint { node_id, endpoint, celsius }
             }
@@ -503,6 +505,16 @@ mod tests {
         assert_eq!(rooms.selected().unwrap().devices[1].tile.value, "23°");
         assert_eq!(tap(&mut rooms, 2, Some("#segmented/segment-2")), Some(RoomEvent::Command(RoomCommand::FanMode { node_id: 5, endpoint: 1, mode: "Medium".into() })));
         assert_eq!(tap(&mut rooms, 0, None), Some(RoomEvent::Open { node_id: 1, endpoint: 1 }));
+    }
+
+    #[test]
+    fn the_setpoint_stays_inside_narrow_limits() {
+        let mut rooms = Rooms::default();
+        let mut t = thermostat(4, "A");
+        (t.setpoint_c, t.setpoint_limits) = (Some(21.5), Some((21.2, 21.8)));
+        rooms.update(&[t], Instant::now());
+        let Some(RoomEvent::Command(RoomCommand::Setpoint { celsius, .. })) = tap(&mut rooms, 0, Some("#tile/plus")) else { panic!("a setpoint") };
+        assert!((21.0..=21.8).contains(&celsius), "{celsius}");
     }
 
     #[test]
