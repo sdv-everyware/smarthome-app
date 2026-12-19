@@ -42,6 +42,7 @@ mod game;
 mod screen_binder;
 
 mod presenter;
+mod rooms;
 mod resource_loader;
 mod state;
 mod text_measure;

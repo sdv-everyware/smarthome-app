@@ -267,6 +267,19 @@ ui_model! {
     rooms: ScreenView = "#rooms" ["ScreenCustomizer"] = ScreenView::default();
     rooms_variant: Variant = "#rooms" = Variant("state=shown".to_string());
     automations: ScreenView = "#automations" ["ScreenCustomizer"] = ScreenView::default();
+    // The Rooms screen (rooms.rs): the room tabs (hidden with fewer than two rooms), the chosen
+    // room's name and summary, its devices' tiles (the slots without a device hidden)
+    rooms_tabs: Slot = "#rooms/tabs" ["SlotCustomizer"];
+    rooms_title: String = "#rooms/title";
+    rooms_summary: String = "#rooms/summary";
+    rooms_tile_1: Slot = "#rooms/tile-1" ["SlotCustomizer"];
+    rooms_tile_2: Slot = "#rooms/tile-2" ["SlotCustomizer"];
+    rooms_tile_3: Slot = "#rooms/tile-3" ["SlotCustomizer"];
+    rooms_tile_4: Slot = "#rooms/tile-4" ["SlotCustomizer"];
+    rooms_tile_5: Slot = "#rooms/tile-5" ["SlotCustomizer"];
+    rooms_tile_6: Slot = "#rooms/tile-6" ["SlotCustomizer"];
+    rooms_tile_7: Slot = "#rooms/tile-7" ["SlotCustomizer"];
+    rooms_tile_8: Slot = "#rooms/tile-8" ["SlotCustomizer"];
     automations_variant: Variant = "#automations" = Variant("state=shown".to_string());
     // --wayland-zones: the tile's picture shows camera-app's still (a zone) while camera-app is
     // connected (camera.rs). A frame, not a rectangle (dashboard-patch.js): harry draws an

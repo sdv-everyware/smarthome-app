@@ -120,8 +120,12 @@ impl StateAction<State, ()> for HomeAction {
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
                 let reported = state.devices.update(report, now);
                 follow_devices(&mut state.dash, &mut state.matter_pending, &reported);
+                state.rooms.update(&crate::devices::room_endpoints(report), Instant::now());
             }
-            HomeAction::MatterResult(result) => on_matter_result(&mut state.matter_pending, &state.devices, result),
+            HomeAction::MatterResult(result) => {
+                on_matter_result(&mut state.matter_pending, &state.devices, result);
+                state.rooms.answered((result.node_id, result.endpoint));
+            }
             HomeAction::CalendarResult(answer) => state.agenda.event.answered(answer, Instant::now()),
             // the camera's full view covers the screen: it takes every gesture while open
             HomeAction::Gesture(node, gesture) if state.camera.is_open() => on_camera_view(&mut state.camera, node, *gesture),
@@ -217,6 +221,16 @@ impl StateAction<State, ()> for HomeAction {
             HomeAction::Gesture(node, gesture) if part_of("#home/tabs", node).is_some() => {
                 on_tabs(state, node, *gesture);
             }
+            // the Rooms screen, while it is the one shown: its room tabs and its tiles
+            HomeAction::Gesture(node, gesture) if state.tabs.selected == ROOMS_SCREEN && part_of("#rooms/tabs", node).is_some() => {
+                let tab = part_of("#rooms/tabs", node).and_then(|p| p.strip_prefix("#tabs/tab-")).and_then(|n| n.parse::<usize>().ok());
+                if let Some(i) = tab.and_then(|n| n.checked_sub(1)) {
+                    state.rooms.on_tab(i, *gesture);
+                }
+            }
+            HomeAction::Gesture(node, gesture) if state.tabs.selected == ROOMS_SCREEN && crate::rooms::tile_index(node).is_some() => {
+                on_room_tile(state, node, *gesture);
+            }
             HomeAction::Gesture(node, gesture) => {
                 if let Some(control) = on_dashboard(&mut state.dash, node, *gesture) {
                     send_control(&mut state.matter_pending, &state.devices, control);
@@ -232,6 +246,66 @@ impl StateAction<State, ()> for HomeAction {
         // an open sheet shows the device as it is now (the dashboard or a bundle changed it)
         if state.device.container.is_open() {
             state.device.refresh(&state.devices, &state.dash);
+        }
+    }
+}
+
+/// The Rooms screen's place in SCREENS.
+const ROOMS_SCREEN: usize = 1;
+
+/// A gesture on a tile of the Rooms screen: its control sends the device's command, a tap on
+/// the card opens the device's sheet when the panel has one for it (a dashboard device).
+fn on_room_tile(state: &mut State, node: &str, gesture: Gesture) {
+    use crate::rooms::RoomEvent;
+    let Some(i) = crate::rooms::tile_index(node) else { return };
+    let slot = format!("#rooms/tile-{}", i + 1);
+    // the slider reads the finger against the tile's place on the display
+    let (x, y) = state.sizes.frame(&slot).map_or((0.0, 0.0), |f| (f.x, f.y));
+    match state.rooms.on_tile(i, part_of(&slot, node), gesture, x, y) {
+        Some(RoomEvent::Command(command)) => {
+            let target = command.target();
+            let mut message = MatterCommand::new();
+            message.command = Some(matter_command(&command));
+            if screen_binder::send_matter_command(message) {
+                log::info!("smarthome: rooms: {command:?}");
+                state.rooms.sent(target, Instant::now());
+            }
+        }
+        Some(RoomEvent::Open { node_id, endpoint }) => {
+            let device = DeviceId::ALL.into_iter().find(|d| state.devices.bindings[d.index()].is_some_and(|b| b.node_id == node_id && b.endpoint == endpoint));
+            match device {
+                Some(id) => state.device.open(id, &state.devices, &state.dash, &state.heights),
+                None => log::info!("smarthome: rooms: no sheet for node {node_id:#x} ep{endpoint} yet"),
+            }
+        }
+        None => {}
+    }
+}
+
+/// A command of the Rooms screen as MatterService has it.
+fn matter_command(command: &crate::rooms::RoomCommand) -> everyware_catalog::matter_service::matter_command::Command {
+    use crate::rooms::RoomCommand;
+    use everyware_catalog::matter_service::matter_command::Command;
+    match command {
+        RoomCommand::OnOff { node_id, endpoint, on } => {
+            let mut r = MatterSetOnOff::new();
+            (r.node_id, r.endpoint, r.on) = (*node_id, *endpoint, *on);
+            Command::SetOnOff(r)
+        }
+        RoomCommand::Level { node_id, endpoint, level } => {
+            let mut r = MatterMoveToLevel::new();
+            (r.node_id, r.endpoint, r.level) = (*node_id, *endpoint, *level);
+            Command::MoveToLevel(r)
+        }
+        RoomCommand::Setpoint { node_id, endpoint, celsius } => {
+            let mut r = MatterSetSetpoint::new();
+            (r.node_id, r.endpoint, r.heating, r.celsius) = (*node_id, *endpoint, true, *celsius);
+            Command::SetSetpoint(r)
+        }
+        RoomCommand::FanMode { node_id, endpoint, mode } => {
+            let mut r = MatterSetFanMode::new();
+            (r.node_id, r.endpoint, r.mode) = (*node_id, *endpoint, mode.clone());
+            Command::SetFanMode(r)
         }
     }
 }

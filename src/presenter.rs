@@ -62,6 +62,7 @@ impl Presenter<State, UiModel> for UiModelPresenter {
         model.overview = screen(0);
         model.rooms = screen(1);
         model.automations = screen(2);
+        present_rooms(model, &state.rooms);
 
         present_weather(model, state.weather.as_ref(), state.house_link, state.prefs.units.value() == "°F");
 
@@ -219,6 +220,38 @@ impl Presenter<State, UiModel> for UiModelPresenter {
         // the screen's keyboard: the slot with the keys moves with the dock (ui-lib dock.rs)
         model.osk_keys_position = Position::new(state.osk.keys_position(SCREEN), state.osk.transition());
         model.osk_keys = slot("#osk/keys", &state.osk.keyboard);
+    }
+}
+
+/// The Rooms screen: the room tabs while there are two rooms or more, the chosen room's name and
+/// summary, a tile per device; the slots without a device are hidden.
+fn present_rooms(model: &mut UiModel, rooms: &crate::rooms::Rooms) {
+    use everyware_ui::tabs::Tabs;
+    use everyware_ui::tile::Tile;
+    model.rooms_tabs = match &rooms.tabs {
+        Some(tabs) => slot("#rooms/tabs", tabs),
+        None => slot_shown("#rooms/tabs", &Tabs::new(["", ""]), false),
+    };
+    let room = rooms.selected();
+    model.rooms_title = room.map_or_else(|| "No devices yet".to_string(), |r| r.name.clone());
+    model.rooms_summary = room.map_or_else(|| "Waiting for the house's devices".to_string(), |r| r.summary());
+    let tiles = [
+        &mut model.rooms_tile_1,
+        &mut model.rooms_tile_2,
+        &mut model.rooms_tile_3,
+        &mut model.rooms_tile_4,
+        &mut model.rooms_tile_5,
+        &mut model.rooms_tile_6,
+        &mut model.rooms_tile_7,
+        &mut model.rooms_tile_8,
+    ];
+    let empty = Tile::default();
+    for (i, field) in tiles.into_iter().enumerate() {
+        let name = format!("#rooms/tile-{}", i + 1);
+        *field = match room.and_then(|r| r.devices.get(i)) {
+            Some(d) => slot(&name, &d.tile),
+            None => slot_shown(&name, &empty, false),
+        };
     }
 }
 

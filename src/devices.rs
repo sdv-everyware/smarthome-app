@@ -455,3 +455,31 @@ fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
+
+/// Every endpoint of the report as the Rooms tab takes it (rooms.rs): its room, name, whether
+/// its node answers and the values its tile shows.
+pub fn room_endpoints(report: &MatterDevices) -> Vec<crate::rooms::RoomEndpoint> {
+    report
+        .nodes
+        .iter()
+        .flat_map(|n| n.endpoints.iter().map(move |e| (n, e)))
+        .map(|(n, e)| {
+            let t = e.thermostat.as_ref();
+            crate::rooms::RoomEndpoint {
+                node_id: n.node_id,
+                endpoint: e.id,
+                device_type: e.device_type,
+                name: e.name.clone(),
+                room: e.room.clone(),
+                online: n.online,
+                on: e.on_off.as_ref().map(|o| o.on),
+                level: e.level.as_ref().filter(|l| l.level > 0).map(|l| l.level as f32 * 100.0 / 254.0),
+                setpoint_c: t.map(|t| t.heating_setpoint_c),
+                local_c: t.filter(|t| t.local_temperature_known).map(|t| t.local_temperature_c),
+                setpoint_limits: t.map(|t| (t.min_heat_setpoint_c, t.max_heat_setpoint_c)).filter(|(lo, hi)| lo < hi),
+                humidity: e.humidity.as_ref().filter(|h| h.known).map(|h| h.percent),
+                fan_mode: e.fan.as_ref().map(|f| f.mode.clone()).filter(|m| !m.is_empty()),
+            }
+        })
+        .collect()
+}
