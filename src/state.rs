@@ -111,6 +111,11 @@ impl State {
         crate::audience::set_labels(&mut self.tabs, labels);
     }
 
+    /// The Overview is the screen that shows, and with it the camera's tile.
+    pub fn overview_shows(&self) -> bool {
+        self.tabs.selected == OVERVIEW_SCREEN
+    }
+
     /// The Audience screen is the one that shows.
     pub fn audience_shows(&self) -> bool {
         self.tabs.selected == AUDIENCE_SCREEN
@@ -192,6 +197,8 @@ impl ListHeights {
 /// The screens behind the header's tabs, in the tabs' order: the label and the screen's node.
 /// The Audience is the last one: only a house with an audience has it (State::follow_audience).
 pub const SCREENS: [(&str, &str); 4] = [("Overview", "#overview"), ("Rooms", "#rooms"), ("Automations", "#automations"), ("Audience", "#audience")];
+/// The Overview's place in SCREENS: the camera's tile is on it.
+pub const OVERVIEW_SCREEN: usize = 0;
 /// The Audience screen's place in SCREENS.
 pub const AUDIENCE_SCREEN: usize = 3;
 

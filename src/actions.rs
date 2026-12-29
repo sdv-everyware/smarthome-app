@@ -291,6 +291,8 @@ impl StateAction<State, ()> for HomeAction {
                 }
             }
         }
+        // the camera draws its tile only while the Overview shows it
+        crate::camera::set_tile(state.overview_shows());
         // the screen's keyboard follows the focus (every form of the screen, or'ed)
         state.osk.follow(state.wifi.form.focused().is_some() || state.device.rename.focused().is_some() || state.routine.form.focused().is_some());
         // the routines' times follow the clock's format, a switch that waited too long the bundle
