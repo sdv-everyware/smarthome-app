@@ -220,6 +220,18 @@ impl Automations {
         None
     }
 
+    /// The scene `id` in the whole house, for a button of another tab (audience.rs). It goes out
+    /// also while the scene is still on its way: the phones follow at once what a device that does
+    /// not answer holds up for the lamps, and may have been told something else since.
+    pub fn run_scene(&self, id: u32) -> Option<AutomationsCommand> {
+        self.scenes(false).any(|s| s.id == id).then(|| self.command_of(id, None))
+    }
+
+    /// The scene `id` is on its way in the whole house.
+    pub fn is_running(&self, id: u32) -> bool {
+        self.running.iter().any(|r| r.id == id && r.room.is_empty())
+    }
+
     /// A gesture on scene button `i` of the Rooms tab: a tap runs the scene in that room.
     pub fn on_room_scene(&mut self, i: usize, gesture: Gesture, room: Option<&Room>) -> Option<AutomationsCommand> {
         if self.room_scenes.get_mut(i)?.on(gesture) != Some(ButtonEvent::Clicked) {
@@ -235,13 +247,17 @@ impl Automations {
         if self.running.iter().any(|r| r.id == id && r.room == place) {
             return None;
         }
+        Some(self.command_of(id, room))
+    }
+
+    fn command_of(&self, id: u32, room: Option<&Room>) -> AutomationsCommand {
         let mut run = AutomationsRunScene::new();
         run.id = id;
         if let Some(room) = room {
             run.only = room.all.iter().take(MAX_ONLY).map(|e| device(e.key())).collect();
             run.room = room.name.clone();
         }
-        Some(command(Command::RunScene(run)))
+        command(Command::RunScene(run))
     }
 
     /// A gesture on the list of routines: on a row's switch (`part`), on the row, or on none.
@@ -608,6 +624,18 @@ mod tests {
         h.log.insert(0, event(AutomationSource::AUTOMATION_SCENE, 2, "Away"));
         a.update(&h, &mut p);
         assert!(!a.card(1).unwrap().2);
+    }
+
+    #[test]
+    fn the_audience_s_buttons_get_through_while_a_device_hangs() {
+        let (mut a, mut p) = tab(&house());
+        for tap in 1..=3 {
+            let run = a.run_scene(1).unwrap_or_else(|| panic!("tap {tap} does nothing"));
+            assert!(matches!(&run.command, Some(Command::RunScene(r)) if r.id == 1 && r.only.is_empty() && r.room.is_empty()));
+            a.sent(&run, true, &mut p, Instant::now());
+            assert!(a.is_running(1));
+        }
+        assert!(a.run_scene(99).is_none(), "no such scene in this house");
     }
 
     #[test]

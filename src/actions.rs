@@ -61,6 +61,8 @@ pub enum HomeAction {
     Automations(everyware_catalog::automations::Automations),
     /// The automations bundle's answer to a command of the screen (screen_binder.rs).
     AutomationsResult(screen_binder::AutomationsCommandResult),
+    /// The phones of a talk's audience, from the audience bundle (screen_binder.rs).
+    Audience(everyware_catalog::audience::Audience),
     /// The calendar bundle's answer to a command of the event's panel (screen_binder.rs).
     CalendarResult(crate::agenda_card::CalendarAnswer),
     /// A settings group of the device with its values in force (user_preferences).
@@ -142,6 +144,10 @@ impl StateAction<State, ()> for HomeAction {
                 }
                 state.automations.answered(answer.result.request, answer.result.ok, &mut state.dash.presence);
                 state.routine.answered(answer.result.request, answer.result.ok, &answer.result.error);
+            }
+            HomeAction::Audience(hall) => {
+                state.audience.update(hall);
+                state.follow_audience();
             }
             HomeAction::CalendarResult(answer) => state.agenda.event.answered(answer, Instant::now()),
             // the camera's full view covers the screen: it takes every gesture while open
@@ -269,6 +275,15 @@ impl StateAction<State, ()> for HomeAction {
             HomeAction::Gesture(node, gesture) if state.tabs.selected == AUTOMATIONS_SCREEN && node.starts_with("#automations/") => {
                 on_automations(state, node, *gesture);
             }
+            HomeAction::Gesture(node, gesture) if state.audience_shows() && node.starts_with("#audience/") => {
+                // the house runs the scene, the phones follow it (the audience bundle)
+                if let Some(scene) = state.audience.on(node, *gesture) {
+                    let command = state.automations.run_scene(scene);
+                    if command.is_some_and(|command| send_automations(state, command)) {
+                        state.audience.asked(scene, Instant::now());
+                    }
+                }
+            }
             HomeAction::Gesture(node, gesture) if node.starts_with("#dropdown/item/") => on_presence(state, node, *gesture),
             HomeAction::Gesture(node, gesture) => {
                 if let Some(control) = on_dashboard(&mut state.dash, node, *gesture) {
@@ -276,10 +291,13 @@ impl StateAction<State, ()> for HomeAction {
                 }
             }
         }
+        // the camera draws its tile only while the Overview shows it
+        crate::camera::set_tile(state.overview_shows());
         // the screen's keyboard follows the focus (every form of the screen, or'ed)
         state.osk.follow(state.wifi.form.focused().is_some() || state.device.rename.focused().is_some() || state.routine.form.focused().is_some());
         // the routines' times follow the clock's format, a switch that waited too long the bundle
         state.automations.follow(state.prefs.hour24.value, &mut state.dash.presence, Instant::now());
+        state.audience.follow(|scene| state.automations.is_running(scene), Instant::now());
         let rule = state.routine.id().and_then(|id| state.automations.rule(id));
         state.routine.follow(rule, state.automations.devices(), state.prefs.hour24.value, Instant::now());
         // the open log has what happened meanwhile
@@ -303,13 +321,14 @@ const ROOMS_SCREEN: usize = 1;
 const AUTOMATIONS_SCREEN: usize = 2;
 
 /// A command to the automations bundle; what the finger set goes back when it did not go out.
-fn send_automations(state: &mut State, mut command: AutomationsCommand) {
+fn send_automations(state: &mut State, mut command: AutomationsCommand) -> bool {
     state.automations.stamp(&mut command);
     let went_out = screen_binder::send_automations_command(command.clone());
     if went_out {
         log::info!("smarthome: automations: {command:?}");
     }
     state.automations.sent(&command, went_out, &mut state.dash.presence, Instant::now());
+    went_out
 }
 
 /// A gesture on the Automations screen: a scene card runs its scene in the whole house, a

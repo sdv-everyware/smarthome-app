@@ -20,6 +20,8 @@
 //! panel ──connect──► $XDG_RUNTIME_DIR/har-camera (camera_app listens)
 //!   ◄── "on" / "off"       the camera delivers or not: the LIVE chips (Event::On)
 //!   ──► "live" / "still"   the full view opened / closed (set_live)
+//!   ──► "hidden" / "shown" the tile's screen went away / is there again (set_tile): a hidden
+//!                          tile costs the camera app nothing
 //!   end of the connection: no camera app (Event::Connected(false)): no chip, no zones, the
 //!   panel's own "Camera offline"
 //! ```
@@ -199,6 +201,8 @@ pub fn parse(line: &[u8]) -> Option<Event> {
 
 /// The full view's mode the camera app was asked for, said again after a reconnect.
 static LIVE: AtomicBool = AtomicBool::new(false);
+/// The tile's screen is the one that shows; said again after a reconnect too.
+static TILE: AtomicBool = AtomicBool::new(true);
 /// The timer thread's inbox: the times to send Event::Settled at.
 static WAKE: Mutex<Option<std::sync::mpsc::Sender<Instant>>> = Mutex::new(None);
 
@@ -227,12 +231,23 @@ pub fn set_live(live: bool) {
     // under the writer's lock: a reconnect sends the mode under it too, so the last word the
     // camera app hears is the last mode asked for
     LIVE.store(live, Ordering::SeqCst);
-    send(&mut w, live);
+    send(&mut w, if live { b"live\n" } else { b"still\n" });
 }
 
-fn send(w: &mut Option<UnixStream>, live: bool) {
+/// Tells the camera app whether the tile's screen shows (the Overview); only a change is sent.
+/// The tile keeps its last picture while it is hidden and plays on when it is back.
+pub fn set_tile(shown: bool) {
+    if TILE.load(Ordering::SeqCst) == shown {
+        return;
+    }
+    let Ok(mut w) = WRITER.lock() else { return };
+    TILE.store(shown, Ordering::SeqCst);
+    send(&mut w, if shown { b"shown\n" } else { b"hidden\n" });
+}
+
+fn send(w: &mut Option<UnixStream>, word: &[u8]) {
     if let Some(s) = w.as_mut() {
-        if let Err(e) = s.write_all(if live { b"live\n" } else { b"still\n" }) {
+        if let Err(e) = s.write_all(word) {
             log::warn!("smarthome: camera: {e}");
             *w = None;
         }
@@ -285,8 +300,12 @@ pub fn spawn(path: PathBuf, on_event: impl Fn(Event) -> bool + Send + Sync + 'st
         log::info!("smarthome: camera: connected to {}", path.display());
         if let Ok(mut w) = WRITER.lock() {
             *w = Some(writer);
+            // a camera app that starts knows neither: it takes a tile that is shown and stills
+            if !TILE.load(Ordering::SeqCst) {
+                send(&mut w, b"hidden\n");
+            }
             if LIVE.load(Ordering::SeqCst) {
-                send(&mut w, true);
+                send(&mut w, b"live\n");
             }
         }
         if !on_event(Event::Connected(true)) {
@@ -420,8 +439,26 @@ mod tests {
         let mut got = [0u8; 6];
         camera.read_exact(&mut got).unwrap();
         assert_eq!(&got, b"still\n");
+        // the tile: a change only, and "shown" at once when its screen is back
+        set_tile(true);
+        set_tile(false);
+        set_tile(false);
+        set_tile(true);
+        set_tile(false);
+        let mut got = [0u8; 20];
+        camera.read_exact(&mut got).unwrap();
+        assert_eq!(&got, b"hidden\nshown\nhidden\n");
         camera.write_all(b"zoom\n").unwrap();
         assert_eq!(next(), Event::Connected(false), "an unknown word ends the connection");
+        // a camera app that starts again while the tile is hidden hears it first
+        let (mut camera, _) = listener.accept().unwrap();
+        let mut got = [0u8; 7];
+        camera.read_exact(&mut got).unwrap();
+        assert_eq!(&got, b"hidden\n");
+        set_tile(true);
+        let mut got = [0u8; 6];
+        camera.read_exact(&mut got).unwrap();
+        assert_eq!(&got, b"shown\n", "and nothing else before it");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

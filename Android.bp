@@ -105,7 +105,7 @@ rust_binary {
 
 // The tests of the app's modules that need no device (src/host_tests.rs: the time zone list, the
 // zone planes, the agenda and its card, the game's keys, the Rooms tab, the Automations tab,
-// the routine's sheet and the activity log), on the host:
+// the routine's sheet, the activity log and the Audience tab with its seats and its dawn), on the host:
 // m smarthome_app_host_test, then out_rb3/host/linux-x86/nativetest64/smarthome_app_host_test/.
 rust_test_host {
     name: "smarthome_app_host_test",
@@ -122,6 +122,8 @@ rust_test_host {
         "libprotobuf",
         "libqrcodegen_no_heap-rsm",
     ],
+    // the places of the Audience tab's parts (seats.rs)
+    data: ["data/smarthome.dcf"],
     test_options: {
         unit_test: true,
     },

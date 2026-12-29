@@ -10,6 +10,7 @@ use customizations::render_customizations::DisplayState;
 use customizations::{Customizer, DesignDocument, DesignDocumentRoot, UpdatePolicy};
 use derive_customizations::DesignDocument;
 use har_platform_api::looper::DisplayId;
+use crate::seats::{Count, CountCustomizer, Seats};
 use har_ui_model_derive::HarUiModel;
 use har_ui_model_derive::NoDesignTokensOrVariables;
 use customizations::render_customizations::List;
@@ -174,6 +175,12 @@ impl Initial for Picture {
     }
 }
 
+impl Initial for Count {
+    fn initial() -> Self {
+        Count::default()
+    }
+}
+
 impl Initial for Slot {
     fn initial() -> Self {
         List::new(Vec::new())
@@ -189,13 +196,14 @@ impl Initial for Slot {
 macro_rules! ui_model {
     (@init $ty:tt) => { <$ty as Initial>::initial() };
     (@init $ty:tt, $init:expr) => { $init };
-    ($($(#[$attr:meta])* $field:ident: $ty:tt = $node:literal $($interactive:ident)? $([$customizer:literal])? $(= $init:expr)?;)*) => {
+    (nested { $($nested:ident: $nested_ty:tt;)* } $($(#[$attr:meta])* $field:ident: $ty:tt = $node:literal $($interactive:ident)? $([$customizer:literal])? $(= $init:expr)?;)*) => {
         #[derive(DesignDocument, Debug, HarUiModel, NoDesignTokensOrVariables)]
         #[DesignDocument(root)]
         pub struct UiModel {
             customizers: UiModelCustomizers,
             display_map: HashMap<DisplayId, String>,
             $($(#[$attr])* #[Design(node = $node $(, $interactive)? $(, customizer = $customizer)?)] pub $field: $ty,)*
+            $(#[Design(nested = true)] pub $nested: $nested_ty,)*
         }
 
         impl UiModel {
@@ -204,6 +212,7 @@ macro_rules! ui_model {
                     customizers: Default::default(),
                     display_map,
                     $($(#[$attr])* $field: ui_model!(@init $ty $(, $init)?),)*
+                    $($nested: Default::default(),)*
                 }
             }
         }
@@ -211,6 +220,8 @@ macro_rules! ui_model {
 }
 
 ui_model! {
+    // many nodes that say the same, one field: what moves on the Audience screen (seats.rs)
+    nested { audience_seats: Seats; }
     title: String = "#home/title";
     date: String = "#home/date";
     time: String = "#home/time";
@@ -283,6 +294,25 @@ ui_model! {
     rooms_scene_2: Slot = "#rooms/scene-2" ["SlotCustomizer"];
     rooms_scene_3: Slot = "#rooms/scene-3" ["SlotCustomizer"];
     automations_variant: Variant = "#automations" = Variant("state=shown".to_string());
+    // The Audience screen (audience.rs), empty (state=hidden) until the house has an audience: the
+    // count, the connection, the buttons of the two scenes; the lights and the sky are
+    // audience_seats. In its sky the header and the bottom bar are there again in light ink: the
+    // slots of both
+    audience: ScreenView = "#audience" ["ScreenCustomizer"] = ScreenView::default();
+    audience_variant: Variant = "#audience" = Variant("state=hidden".to_string());
+    audience_count: Count = "#audience/count" ["CountCustomizer"];
+    audience_status: String = "#audience/status";
+    audience_morning: Slot = "#audience/morning" ["SlotCustomizer"];
+    audience_night: Slot = "#audience/night" ["SlotCustomizer"];
+    audience_sky_variant: Variant = "#audience/night-sky" = Variant("state=hidden".to_string());
+    audience_tabs: Slot = "#audience/tabs" ["SlotCustomizer"];
+    audience_presence: Slot = "#audience/presence" ["SlotCustomizer"];
+    audience_game: Slot = "#audience/game" ["SlotCustomizer"];
+    audience_game_display: DisplayState = "#audience/game" = DisplayState::Gone;
+    audience_wifi: Slot = "#audience/wifi" ["SlotCustomizer"];
+    audience_talk: Slot = "#audience/talk" ["SlotCustomizer"];
+    audience_door: Slot = "#audience/door" ["SlotCustomizer"];
+    audience_settings: Slot = "#audience/settings" ["SlotCustomizer"];
     // The Automations screen (automations.rs): the scene cards (a tap runs the scene; its run text
     // says when it is on its way), the last events, the routines with a switch each and their
     // scrollbar (a drag may start between the rows)

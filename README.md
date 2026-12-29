@@ -13,7 +13,11 @@ devices by the room the Matter bundle keeps for each, a tab per room, their tile
 controls: `src/rooms.rs`), the Automations tab (scenes, routines with their switches and the last
 activity, all kept and run by the automations bundle: `src/automations.rs`; "+ Add" or a routine's
 row opens the sheet where it is made, changed or deleted: `src/routine.rs`; "View all" opens the
-whole activity log: `src/activity.rs`),
+whole activity log: `src/activity.rs`), the Audience tab (the phones of a talk's audience as
+lights in a night sky, one of 200 seats each; the scene Good morning makes a dawn of it as on the
+phones: points of light fly from the lights to the ring of the logo, the cat wakes up, the lights
+turn gold; Good night is the way back. Only in a house whose audience bundle is configured:
+`src/audience.rs`, `src/seats.rs`, the times of the dawn in `src/dawn.rs`),
 and a game in a dialog: DOOM, run by the doom-app process, its picture in a zone of the dialog
 and the dialog's buttons its keys over it (`src/game.rs`). The status row has the game's button
 only in an image with the game (`ro.everyware.game=true`, set by doom-app's
@@ -27,8 +31,23 @@ sheets, the keyboard and the screens on the Library with the kiwi tools of every
 `design/build.sh` builds `design/smarthome.fig`, the document to open in Figma, and the
 `.dcf`; both are in git and change together. The names of the
 layers (`#home/*`, `#device/*`, `#panel/*`, `#wifi/*`,
-`#routine/*`, `#activity/*`, ...) are the contract with `src/ui_model.rs`:
+`#routine/*`, `#activity/*`, `#audience/*`, ...) are the contract with `src/ui_model.rs`:
 rename both or neither.
+
+The Audience tab (`design/audience-patch.js`) covers the whole screen with its sky, so it has the
+header and the bottom bar a second time, in light ink; the app fades the dashboard's own out
+while the tab shows, and a touch on a copy does what the dashboard's own does
+(`src/audience.rs`, `TWINS`). By day the bar lies on bright land and is the dashboard's again. All
+that moves there is opacity and position, which harry draws from its cache: the dawn builds no
+tree. A look without `#audience` has no such tab.
+
+What keeps the dawn smooth: harry makes a texture of every part that stands still beside one that
+moves, and has 64 MiB for them. So what stands still together is one frame (the lights by night, the
+cat), a part's frame is no larger than its picture, and the sky and the flying points are too wide
+for a texture (`WIDE` in `design/audience-pictures.js`): they are quicker to draw than to keep. A
+changed text costs a walk through the whole tree: the tab's texts wait until the dawn is over
+(`Seats::dawning`), and those of the other tabs until they show (`src/presenter.rs`). The dawn starts
+with the tap; the server's answer has the last word (`Audience::asked`).
 
 ## Looks
 

@@ -18,6 +18,7 @@ use binder::binder_impl::IBinderInternal;
 use binder::{BinderFeatures, DeathRecipient, ExceptionCode, IBinder, Interface, Status, StatusCode, Strong, ThreadState};
 use com_everyware_screen::aidl::com::everyware::screen::ICommandSink::ICommandSink;
 use com_everyware_screen::aidl::com::everyware::screen::IScreenLink::{BnScreenLink, IScreenLink};
+use everyware_catalog::audience::Audience;
 use everyware_catalog::automations::Automations;
 use everyware_catalog::automations_service::{AutomationsCommand, AutomationsResult};
 use everyware_catalog::calendar::Agenda;
@@ -276,6 +277,12 @@ impl IScreenLink for ScreenLink {
         self.check_caller()?;
         let result = parse::<AutomationsResult>(result, "AutomationsResult")?;
         self.act(HomeAction::AutomationsResult(AutomationsCommandResult { command: command.to_string(), id: id as u32, result }));
+        Ok(())
+    }
+
+    fn publishAudience(&self, audience: &[u8]) -> binder::Result<()> {
+        self.check_caller()?;
+        self.act(HomeAction::Audience(parse::<Audience>(audience, "Audience")?));
         Ok(())
     }
 
