@@ -278,7 +278,85 @@ ui_model! {
     rooms_tile_4: Slot = "#rooms/tile-4" ["SlotCustomizer"];
     rooms_tile_5: Slot = "#rooms/tile-5" ["SlotCustomizer"];
     rooms_tile_6: Slot = "#rooms/tile-6" ["SlotCustomizer"];
+    // the scenes for one room, under its tiles (automations.rs)
+    rooms_scene_1: Slot = "#rooms/scene-1" ["SlotCustomizer"];
+    rooms_scene_2: Slot = "#rooms/scene-2" ["SlotCustomizer"];
+    rooms_scene_3: Slot = "#rooms/scene-3" ["SlotCustomizer"];
     automations_variant: Variant = "#automations" = Variant("state=shown".to_string());
+    // The Automations screen (automations.rs): the scene cards (a tap runs the scene; its run text
+    // says when it is on its way), the last events, the routines with a switch each and their
+    // scrollbar (a drag may start between the rows)
+    automations_scene_1: DisplayState = "#automations/scene-1" = DisplayState::Gone;
+    _automations_scene_1_tap: () = "#automations/scene-1" interactive;
+    automations_scene_1_title: String = "#automations/scene-1/title";
+    automations_scene_1_subtitle: String = "#automations/scene-1/subtitle";
+    automations_scene_1_run: String = "#automations/scene-1/run";
+    automations_scene_2: DisplayState = "#automations/scene-2" = DisplayState::Gone;
+    _automations_scene_2_tap: () = "#automations/scene-2" interactive;
+    automations_scene_2_title: String = "#automations/scene-2/title";
+    automations_scene_2_subtitle: String = "#automations/scene-2/subtitle";
+    automations_scene_2_run: String = "#automations/scene-2/run";
+    automations_scene_3: DisplayState = "#automations/scene-3" = DisplayState::Gone;
+    _automations_scene_3_tap: () = "#automations/scene-3" interactive;
+    automations_scene_3_title: String = "#automations/scene-3/title";
+    automations_scene_3_subtitle: String = "#automations/scene-3/subtitle";
+    automations_scene_3_run: String = "#automations/scene-3/run";
+    automations_scene_4: DisplayState = "#automations/scene-4" = DisplayState::Gone;
+    _automations_scene_4_tap: () = "#automations/scene-4" interactive;
+    automations_scene_4_title: String = "#automations/scene-4/title";
+    automations_scene_4_subtitle: String = "#automations/scene-4/subtitle";
+    automations_scene_4_run: String = "#automations/scene-4/run";
+    automations_activity_1: DisplayState = "#automations/activity-1" = DisplayState::Gone;
+    automations_activity_1_event: String = "#automations/activity-1/event";
+    automations_activity_1_time: String = "#automations/activity-1/time";
+    automations_activity_2: DisplayState = "#automations/activity-2" = DisplayState::Gone;
+    automations_activity_2_event: String = "#automations/activity-2/event";
+    automations_activity_2_time: String = "#automations/activity-2/time";
+    automations_activity_3: DisplayState = "#automations/activity-3" = DisplayState::Gone;
+    automations_activity_3_event: String = "#automations/activity-3/event";
+    automations_activity_3_time: String = "#automations/activity-3/time";
+    // "View all" (a frame around the text, as high as a finger): the sheet of the whole log
+    _automations_activity_all_tap: () = "#automations/activity-all" interactive;
+    automations_routines: Slot = "#automations/routines" interactive ["SlotCustomizer"];
+    automations_routines_scrollbar: Slot = "#automations/routines-scrollbar" ["SlotCustomizer"];
+    automations_add: Slot = "#automations/add" ["SlotCustomizer"];
+    // The sheet of a routine (routine.rs): #routine, the library's #sheet as a dialog with
+    // #routine-content in it (design/routine-patch.js); the form and the choices of a field are
+    // pages that slide, as the settings'. Each field is a row of its own in a slot.
+    routine_scrim: Meter = "#routine/scrim" ["FollowOpacityCustomizer"] = Meter::new(0.0, None);
+    routine_scrim_taps: TapTarget = "#routine/scrim" ["TapTargetCustomizer"];
+    routine_card: Position = "#routine/card" ["FollowPositionCustomizer"] = Position::new(crate::routine::ROUTINE_LAYOUT.closed(crate::state::SCREEN), None);
+    _routine_card_tap: () = "#routine/card" interactive;
+    routine_page_form: ScreenView = "#routine/page-form" ["ScreenCustomizer"] = ScreenView { opacity: Meter::new(100.0, None), x: None };
+    routine_page_choices: ScreenView = "#routine/page-choices" ["ScreenCustomizer"] = ScreenView::default();
+    routine_title: String = "#routine/title";
+    routine_when: Slot = "#routine/when" ["SlotCustomizer"];
+    routine_value: Slot = "#routine/value" ["SlotCustomizer"];
+    routine_sensor: Slot = "#routine/sensor" ["SlotCustomizer"];
+    routine_device_1: Slot = "#routine/device-1" ["SlotCustomizer"];
+    routine_action_1: Slot = "#routine/action-1" ["SlotCustomizer"];
+    routine_device_2: Slot = "#routine/device-2" ["SlotCustomizer"];
+    routine_action_2: Slot = "#routine/action-2" ["SlotCustomizer"];
+    routine_name: Slot = "#routine/name" ["SlotCustomizer"];
+    routine_message: String = "#routine/message";
+    routine_cancel: Slot = "#routine/cancel" ["SlotCustomizer"];
+    routine_save: Slot = "#routine/save" ["SlotCustomizer"];
+    routine_delete: Slot = "#routine/delete" ["SlotCustomizer"];
+    routine_back: Slot = "#routine/back" ["SlotCustomizer"];
+    routine_choices_title: String = "#routine/choices-title";
+    // interactive: a drag may start between the rows
+    routine_choices: Slot = "#routine/choices" interactive ["SlotCustomizer"];
+    routine_choices_scrollbar: Slot = "#routine/choices-scrollbar" ["SlotCustomizer"];
+    // The sheet of the activity log (activity.rs): #activity, the library's #sheet as a dialog
+    // with #activity-content in it (design/activity-patch.js).
+    activity_scrim: Meter = "#activity/scrim" ["FollowOpacityCustomizer"] = Meter::new(0.0, None);
+    activity_scrim_taps: TapTarget = "#activity/scrim" ["TapTargetCustomizer"];
+    activity_card: Position = "#activity/card" ["FollowPositionCustomizer"] = Position::new(crate::activity::ACTIVITY_LAYOUT.closed(crate::state::SCREEN), None);
+    _activity_card_tap: () = "#activity/card" interactive;
+    activity_close: Slot = "#activity/close" ["SlotCustomizer"];
+    // interactive: a drag may start between the rows
+    activity_list: Slot = "#activity/list" interactive ["SlotCustomizer"];
+    activity_scrollbar: Slot = "#activity/scrollbar" ["SlotCustomizer"];
     // --wayland-zones: the tile's picture shows camera-app's still (a zone) while camera-app is
     // connected (camera.rs). A frame, not a rectangle (dashboard-patch.js): harry draws an
     // external image only on a plain frame. The scrim and the caption with #camera/open are

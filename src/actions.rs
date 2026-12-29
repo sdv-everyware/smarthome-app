@@ -2,6 +2,7 @@
  * smarthome-app: actions, the only way to change the state.
  */
 
+use crate::automations::{scene_index, Automations, RoutineEvent, CARDS, ROOM_SCENES};
 use crate::clock::Clock;
 use crate::screen_binder::{self, MatterCommandResult, WifiCommandResult};
 use crate::devices::{DeviceId, Devices, Reported};
@@ -21,6 +22,7 @@ use everyware_ui::segmented::SegmentedEvent;
 use everyware_ui::slider::SliderEvent;
 use everyware_ui::toggle::ToggleEvent;
 use everyware_ui::Gesture;
+use everyware_catalog::automations_service::AutomationsCommand;
 use everyware_catalog::matter::MatterDevices;
 use everyware_catalog::matter_service::{MatterCommand, MatterMoveCover, MatterMoveToLevel, MatterRename, MatterSetFanMode, MatterSetOnOff, MatterSetSetpoint};
 use everyware_catalog::calendar::Agenda;
@@ -54,6 +56,11 @@ pub enum HomeAction {
     MatterDevices(MatterDevices),
     /// The Matter bundle's answer to a command of the screen (screen_binder.rs).
     MatterResult(MatterCommandResult),
+    /// The scenes, the routines, the presence and what happened, from the automations bundle
+    /// (screen_binder.rs).
+    Automations(everyware_catalog::automations::Automations),
+    /// The automations bundle's answer to a command of the screen (screen_binder.rs).
+    AutomationsResult(screen_binder::AutomationsCommandResult),
     /// The calendar bundle's answer to a command of the event's panel (screen_binder.rs).
     CalendarResult(crate::agenda_card::CalendarAnswer),
     /// A settings group of the device with its values in force (user_preferences).
@@ -120,11 +127,21 @@ impl StateAction<State, ()> for HomeAction {
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
                 let reported = state.devices.update(report, now);
                 follow_devices(&mut state.dash, &mut state.matter_pending, &reported);
-                state.rooms.update(&crate::devices::room_endpoints(report), Instant::now());
+                let endpoints = crate::devices::room_endpoints(report);
+                state.rooms.update(&endpoints, Instant::now());
+                state.automations.set_devices(&endpoints);
             }
             HomeAction::MatterResult(result) => {
                 on_matter_result(&mut state.matter_pending, &state.devices, result);
                 state.rooms.answered((result.node_id, result.endpoint));
+            }
+            HomeAction::Automations(house) => state.automations.update(house, &mut state.dash.presence),
+            HomeAction::AutomationsResult(answer) => {
+                if !answer.result.ok {
+                    log::warn!("smarthome: automations: {} {}: {}", answer.command, answer.id, answer.result.error);
+                }
+                state.automations.answered(answer.result.request, answer.result.ok, &mut state.dash.presence);
+                state.routine.answered(answer.result.request, answer.result.ok, &answer.result.error);
             }
             HomeAction::CalendarResult(answer) => state.agenda.event.answered(answer, Instant::now()),
             // the camera's full view covers the screen: it takes every gesture while open
@@ -151,6 +168,17 @@ impl StateAction<State, ()> for HomeAction {
                 if let Some(command) = state.agenda.event.on(node, *gesture, Instant::now()) {
                     let went_out = screen_binder::send_calendar_command(command);
                     state.agenda.event.sent(went_out);
+                }
+            }
+            HomeAction::Gesture(node, gesture) if state.activity.is_open() => state.activity.on(node, *gesture, Instant::now()),
+            HomeAction::Gesture(node, gesture) if state.routine.is_open() => {
+                // the routine's sheet covers the screen; what it saves or deletes goes to the bundle
+                let devices = state.automations.devices();
+                let command = state.routine.on(node, *gesture, Instant::now(), &mut state.osk.keyboard, devices, state.prefs.hour24.value);
+                if let Some(mut command) = command {
+                    state.automations.stamp(&mut command);
+                    log::info!("smarthome: automations: {command:?}");
+                    state.routine.sent(command.request, screen_binder::send_automations_command(command));
                 }
             }
             HomeAction::Gesture(node, gesture) if node == "#settings" && !state.device.container.is_open() && !state.wifi.form.is_open() => {
@@ -231,6 +259,17 @@ impl StateAction<State, ()> for HomeAction {
             HomeAction::Gesture(node, gesture) if state.tabs.selected == ROOMS_SCREEN && crate::rooms::tile_index(node).is_some() => {
                 on_room_tile(state, node, *gesture);
             }
+            HomeAction::Gesture(node, gesture) if state.tabs.selected == ROOMS_SCREEN && scene_index("#rooms", node, ROOM_SCENES).is_some() => {
+                // a scene of the chosen room
+                let i = scene_index("#rooms", node, ROOM_SCENES).unwrap_or_default();
+                if let Some(command) = state.automations.on_room_scene(i, *gesture, state.rooms.selected()) {
+                    send_automations(state, command);
+                }
+            }
+            HomeAction::Gesture(node, gesture) if state.tabs.selected == AUTOMATIONS_SCREEN && node.starts_with("#automations/") => {
+                on_automations(state, node, *gesture);
+            }
+            HomeAction::Gesture(node, gesture) if node.starts_with("#dropdown/item/") => on_presence(state, node, *gesture),
             HomeAction::Gesture(node, gesture) => {
                 if let Some(control) = on_dashboard(&mut state.dash, node, *gesture) {
                     send_control(&mut state.matter_pending, &state.devices, control);
@@ -238,7 +277,15 @@ impl StateAction<State, ()> for HomeAction {
             }
         }
         // the screen's keyboard follows the focus (every form of the screen, or'ed)
-        state.osk.follow(state.wifi.form.focused().is_some() || state.device.rename.focused().is_some());
+        state.osk.follow(state.wifi.form.focused().is_some() || state.device.rename.focused().is_some() || state.routine.form.focused().is_some());
+        // the routines' times follow the clock's format, a switch that waited too long the bundle
+        state.automations.follow(state.prefs.hour24.value, &mut state.dash.presence, Instant::now());
+        let rule = state.routine.id().and_then(|id| state.automations.rule(id));
+        state.routine.follow(rule, state.automations.devices(), state.prefs.hour24.value, Instant::now());
+        // the open log has what happened meanwhile
+        if state.activity.is_open() {
+            state.activity.follow(state.automations.whole_activity(jiff::Timestamp::now(), &state.agenda.time_zone()));
+        }
         // the agenda's rows follow the clock (a new minute), the zone and the clock's format; the
         // event's panel stops waiting for an answer that does not come
         state.agenda.follow(&state.prefs.timezone, state.prefs.hour24.value, jiff::Timestamp::now());
@@ -252,6 +299,63 @@ impl StateAction<State, ()> for HomeAction {
 
 /// The Rooms screen's place in SCREENS.
 const ROOMS_SCREEN: usize = 1;
+/// The Automations screen's place in SCREENS.
+const AUTOMATIONS_SCREEN: usize = 2;
+
+/// A command to the automations bundle; what the finger set goes back when it did not go out.
+fn send_automations(state: &mut State, mut command: AutomationsCommand) {
+    state.automations.stamp(&mut command);
+    let went_out = screen_binder::send_automations_command(command.clone());
+    if went_out {
+        log::info!("smarthome: automations: {command:?}");
+    }
+    state.automations.sent(&command, went_out, &mut state.dash.presence, Instant::now());
+}
+
+/// A gesture on the Automations screen: a scene card runs its scene in the whole house, a
+/// routine's switch turns it on or off, its row opens it in the routine's sheet and "+ Add" an
+/// empty one; "View all" opens the whole activity log.
+fn on_automations(state: &mut State, node: &str, gesture: Gesture) {
+    let hour24 = state.prefs.hour24.value;
+    let command = if node == "#automations/add" {
+        if state.routine.add.on(gesture) == Some(ButtonEvent::Clicked) {
+            state.routine.open(None, state.automations.devices(), hour24);
+        }
+        None
+    } else if node == "#automations/activity-all" {
+        state.activity.on_all(gesture);
+        None
+    } else if let Some(i) = scene_index("#automations", node, CARDS) {
+        state.automations.on_card(i, gesture)
+    } else if node == ROUTINES || node.starts_with("#automations/routines/") {
+        match state.automations.on_routines(row_of(ROUTINES, node), part_of(ROUTINES, node), gesture, Instant::now()) {
+            Some(RoutineEvent::Command(command)) => Some(command),
+            Some(RoutineEvent::Open(id)) => {
+                state.routine.open(state.automations.rule(id), state.automations.devices(), hour24);
+                None
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
+    if let Some(command) = command {
+        send_automations(state, command);
+    }
+}
+
+/// The routines' list on the Automations screen.
+const ROUTINES: &str = "#automations/routines";
+
+/// The open list of the header's presence, by its items' names in the component (ui-lib
+/// dropdown): a choice goes to the house.
+fn on_presence(state: &mut State, node: &str, gesture: Gesture) {
+    let item = node.strip_prefix("#dropdown/item/").and_then(|n| n.parse::<usize>().ok()).and_then(|n| n.checked_sub(1));
+    let Some(DropdownEvent::Selected(i)) = item.and_then(|i| state.dash.presence.on_item(i, gesture)) else { return };
+    if let Some(command) = Automations::set_presence(i) {
+        send_automations(state, command);
+    }
+}
 
 /// A gesture on a tile of the Rooms screen: its control sends the device's command, a tap on
 /// the card opens the device's sheet when the panel has one for it (a dashboard device).
@@ -612,14 +716,6 @@ fn on_matter_result(pending: &mut [Option<Instant>; 4], devices: &Devices, resul
 fn on_dashboard(d: &mut Dashboard, node: &str, gesture: Gesture) -> Option<Control> {
     match node {
         "#status/presence" => d.presence.on_field(gesture),
-        _ if node.starts_with("#dropdown/item/") => {
-            // the open list's items, by their names in the component (ui-lib dropdown)
-            if let Ok(n) = node["#dropdown/item/".len()..].parse::<usize>() {
-                if let Some(DropdownEvent::Selected(i)) = d.presence.on_item(n - 1, gesture) {
-                    log::info!("smarthome: presence {}", d.presence.items[i]);
-                }
-            }
-        }
         "#climate/minus" => {
             if clicked(&mut d.temp_minus, gesture) {
                 d.setpoint = (d.setpoint - 1).max(*SETPOINT.start());
@@ -704,14 +800,7 @@ fn on_device_sheet(sheet: &mut DeviceSheet, devices: &mut Devices, dash: &Dashbo
             match event {
                 FormEvent::Edited(_) => {
                     // no longer than a name may be: what does not fit is not typed
-                    let field = sheet.rename.field_mut(0);
-                    if field.text.len() > crate::devices::NAME_MAX_BYTES {
-                        let mut end = crate::devices::NAME_MAX_BYTES;
-                        while !field.text.is_char_boundary(end) {
-                            end -= 1;
-                        }
-                        field.text.truncate(end);
-                    }
+                    crate::routine::fit(&mut sheet.rename.field_mut(0).text, crate::devices::NAME_MAX_BYTES);
                 }
                 FormEvent::Submitted(_) => rename_device(sheet, devices, dash),
                 FormEvent::Focused(_) => {}

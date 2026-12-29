@@ -76,6 +76,8 @@ pub struct RoomEndpoint {
     pub humidity: Option<f32>,
     /// Fan Control's mode ("Low", "Medium", "High" ...).
     pub fan_mode: Option<String>,
+    /// The modes the fan offers ("OffLowMedHigh" ...); empty: it does not say.
+    pub fan_sequence: String,
     /// Window Covering: how far it is closed, 0..100, and whether it moves.
     pub closed_percent: Option<f32>,
     pub moving: bool,
@@ -88,7 +90,7 @@ pub struct RoomEndpoint {
 }
 
 impl RoomEndpoint {
-    fn key(&self) -> (u64, u32) {
+    pub fn key(&self) -> (u64, u32) {
         (self.node_id, self.endpoint)
     }
 
@@ -151,7 +153,7 @@ pub fn default_room(device_type: u32) -> &'static str {
 }
 
 /// A device's name while the house gave it none.
-fn default_name(device_type: u32) -> &'static str {
+pub(crate) fn default_name(device_type: u32) -> &'static str {
     match device_type {
         ON_OFF_LIGHT => "Light",
         DIMMABLE_LIGHT => "Dimmable light",

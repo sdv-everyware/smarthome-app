@@ -1,7 +1,8 @@
 // prototype-patch.js: the sheets for the designer, as DesignCompose does it in Figma. Run last
 // (build.sh): it uses #sheet and #keyboard-dock (components-patch.js), #wifi-content
 // (keyboard-patch.js), #device-content (sheet-patch.js), #panel-content (panel-patch.js),
-// #prefs-content (prefs-patch.js), #event-content (event-patch.js), #game-content and
+// #prefs-content (prefs-patch.js), #event-content (event-patch.js), #routine-content
+// (routine-patch.js), #activity-content (activity-patch.js), #game-content and
 // #status/game (game-patch.js) and the dashboard's names (dashboard-patch.js).
 //
 // On the screen the sheets are instances in their closed variant, below the screen edge; the app
@@ -16,6 +17,8 @@
 //   #agenda/list      -> Event · right (an event's details, from the right): Join on phone and
 //                        Directions -> Event · QR code (Back returns), Delete -> Event · delete?
 //   #agenda/account   -> Calendar · right (the calendar's link): Disconnect -> Calendar · disconnect?
+//   #automations/add, the routines -> Routine · dialog (the form): a field -> Routine · choices
+//   View all (the activity) -> Activity · dialog (the whole log)
 //   #status/game      -> Game · dialog (the game's picture and its keys)
 //   Cancel, Connect, the close button, a tap outside a card -> close
 //
@@ -236,6 +239,22 @@ module.exports = function patch(msg, helpers) {
   for (const step of [eventPanel, qrPanel, confirmPanel, calendarPanel, disconnectPanel]) {
     onTap(hotspot(step.overlay, eventContent, '#event/close', 'close'), close());
   }
+  // a routine's sheet (routine-patch.js): the form, and the choices its fields open (the second
+  // page, laid over the first one's place as the event's steps)
+  const routineContent = variantOf('#routine-content', 'state=default');
+  const formPage = under(routineContent, '#routine/page-form');
+  const routine = sheetOverlay('Routine · dialog', 'dialog', routineContent);
+  const routineChoices = sheetOverlay('Routine · choices', 'dialog', routineContent, [{ guidPath: { guids: [formPage.guid] }, visible: false }]);
+  A.copyNode(under(routineContent, '#routine/page-choices'), routineChoices.overlay, PAD, PAD);
+  for (const f of ['when', 'value', 'sensor', 'device-1', 'action-1', 'device-2', 'action-2']) {
+    onTap(hotspot(routine.overlay, routineContent, `#routine/${f}`, f), swapOverlay(routineChoices.overlay));
+  }
+  for (const b of ['cancel', 'save', 'delete']) onTap(hotspot(routine.overlay, routineContent, `#routine/${b}`, b), close());
+  for (const b of ['back', 'choices']) onTap(hotspot(routineChoices.overlay, routineContent, `#routine/${b}`, b), swapOverlay(routine.overlay));
+  // the activity log (activity-patch.js), from "View all"
+  const activityContent = variantOf('#activity-content', 'state=default');
+  const activity = sheetOverlay('Activity · dialog', 'dialog', activityContent);
+  onTap(hotspot(activity.overlay, activityContent, '#activity/close', 'close'), close());
   // the game (game-patch.js), a dialog from the status row's game button; close at the title bar
   const gameContent = variantOf('#game-content', 'state=default');
   const game = sheetOverlay('Game · dialog', 'dialog', gameContent);
@@ -306,6 +325,19 @@ module.exports = function patch(msg, helpers) {
     const tx = CONTENT.x + (i % 4) * (438 + 24), ty = CONTENT.y + 168 + Math.floor(i / 4) * (248 + 24);
     onTap(frame(rf, `hotspot: ${BEDROOM[i].title}`, tx, ty, 438, 248), openOverlay(deviceOverlay[dev]));
   });
+
+  // Automations: "+ Add" and the routines open the form
+  for (const name of ['#automations/add', '#automations/routines']) {
+    const n = under(variantOf('#automations-screen', 'state=shown'), name);
+    onTap(frame(screens[2].f, `hotspot: ${name}`, CONTENT.x + n.transform.m02, CONTENT.y + n.transform.m12, n.size.x, n.size.y), openOverlay(routine.overlay, routine.from));
+  }
+
+  // and "View all" the activity log
+  {
+    const screen = variantOf('#automations-screen', 'state=shown');
+    const card = under(screen, '#automations/activity'), all = under(screen, '#automations/activity-all');
+    onTap(frame(screens[2].f, 'hotspot: View all', CONTENT.x + card.transform.m02 + all.transform.m02, CONTENT.y + card.transform.m12 + all.transform.m12, all.size.x, all.size.y), openOverlay(activity.overlay, activity.from));
+  }
 
   // the flow starts at the Overview frame
   delete root.prototypeStartingPoint;

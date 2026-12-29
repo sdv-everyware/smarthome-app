@@ -63,6 +63,7 @@ impl Presenter<State, UiModel> for UiModelPresenter {
         model.rooms = screen(1);
         model.automations = screen(2);
         present_rooms(model, &state.rooms);
+        present_automations(model, state);
 
         present_weather(model, state.weather.as_ref(), state.house_link, state.prefs.units.value() == "°F");
 
@@ -215,6 +216,8 @@ impl Presenter<State, UiModel> for UiModelPresenter {
         model.event_change_access = slot("#event/change-access", &event.change_access);
         model.event_disconnect = slot("#event/disconnect", &event.disconnect);
 
+        present_routine(model, state, free_height);
+        present_activity(model, state, free_height);
         present_game(model, state, free_height);
 
         // the screen's keyboard: the slot with the keys moves with the dock (ui-lib dock.rs)
@@ -251,6 +254,98 @@ fn present_rooms(model: &mut UiModel, rooms: &crate::rooms::Rooms) {
             None => slot_shown(&name, &empty, false),
         };
     }
+}
+
+/// The Automations screen and the scenes of a room: a card or a line without a scene or an event
+/// is gone, a scene on its way says so in place of its arrow.
+fn present_automations(model: &mut UiModel, state: &State) {
+    use everyware_ui::button::{Button, ButtonKind};
+    let automations = &state.automations;
+    let shown = |on: bool| if on { DisplayState::Visible } else { DisplayState::Gone };
+    let cards = [
+        (&mut model.automations_scene_1, &mut model.automations_scene_1_title, &mut model.automations_scene_1_subtitle, &mut model.automations_scene_1_run),
+        (&mut model.automations_scene_2, &mut model.automations_scene_2_title, &mut model.automations_scene_2_subtitle, &mut model.automations_scene_2_run),
+        (&mut model.automations_scene_3, &mut model.automations_scene_3_title, &mut model.automations_scene_3_subtitle, &mut model.automations_scene_3_run),
+        (&mut model.automations_scene_4, &mut model.automations_scene_4_title, &mut model.automations_scene_4_subtitle, &mut model.automations_scene_4_run),
+    ];
+    for (i, (card, title, subtitle, run)) in cards.into_iter().enumerate() {
+        let scene = automations.card(i);
+        *card = shown(scene.is_some());
+        let (name, note, running) = scene.unwrap_or_default();
+        (*title, *subtitle) = (name.to_string(), note.to_string());
+        *run = if running { "…" } else if i == 0 { "Run ↗" } else { "↗" }.to_string();
+    }
+    let lines = [
+        (&mut model.automations_activity_1, &mut model.automations_activity_1_event, &mut model.automations_activity_1_time),
+        (&mut model.automations_activity_2, &mut model.automations_activity_2_event, &mut model.automations_activity_2_time),
+        (&mut model.automations_activity_3, &mut model.automations_activity_3_event, &mut model.automations_activity_3_time),
+    ];
+    let mut activity = automations.activity(jiff::Timestamp::now(), &state.agenda.time_zone()).into_iter();
+    for (line, event, time) in lines {
+        let next = activity.next();
+        *line = shown(next.is_some());
+        (*event, *time) = next.unwrap_or_default();
+    }
+    model.automations_routines = list("#automations/routines", &automations.routines);
+    model.automations_routines_scrollbar = scrollbar("#automations/routines-scrollbar", &automations.routines);
+    let empty = Button::new(ButtonKind::Secondary, "");
+    for (i, field) in [&mut model.rooms_scene_1, &mut model.rooms_scene_2, &mut model.rooms_scene_3].into_iter().enumerate() {
+        let scene = automations.room_scenes.get(i).filter(|_| state.rooms.selected().is_some());
+        *field = slot_shown(&format!("#rooms/scene-{}", i + 1), scene.unwrap_or(&empty), scene.is_some());
+    }
+}
+
+/// The sheet of the activity log: a dialog with the list, its scrollbar and the close button.
+fn present_activity(model: &mut UiModel, state: &State, free_height: f32) {
+    let activity = &state.activity;
+    let slide = activity.sheet.transition();
+    let sheet = activity.sheet.with_content_height(state.sizes.height("#activity-content", "state=default"));
+    model.activity_card = Position::new(sheet.card_position(SCREEN, free_height), slide);
+    model.activity_scrim = Meter::new(sheet.scrim(), slide);
+    model.activity_scrim_taps = TapTarget(activity.is_open());
+    model.activity_close = slot("#activity/close", &activity.close);
+    model.activity_list = list("#activity/list", &activity.list);
+    model.activity_scrollbar = scrollbar("#activity/scrollbar", &activity.list);
+}
+
+/// The sheet of a routine: a dialog as the Wi-Fi sheet, its pages side by side as the settings';
+/// a field the trigger does not have is not shown.
+fn present_routine(model: &mut UiModel, state: &State, free_height: f32) {
+    use crate::routine::{PAGE_CHOICES, PAGE_FORM};
+    let routine = &state.routine;
+    model.automations_add = slot("#automations/add", &routine.add);
+    let slide = routine.form.transition();
+    let sheet = routine.form.sheet.with_content_height(state.sizes.height("#routine-content", "state=default"));
+    model.routine_card = Position::new(sheet.card_position(SCREEN, free_height), slide);
+    model.routine_scrim = Meter::new(sheet.scrim(), slide);
+    model.routine_scrim_taps = TapTarget(routine.is_open());
+    let first = state.sizes.part("#routine-content", "state=default", "#routine/page-form");
+    let (x, width) = first.map_or((0.0, 0.0), |f| (f.x, f.width));
+    let page = |i: usize| ScreenView::new(routine.pages.page(i, PREFS_EFFECT, width), x);
+    model.routine_page_form = page(PAGE_FORM);
+    model.routine_page_choices = page(PAGE_CHOICES);
+    model.routine_title = routine.title().to_string();
+    let slots = [
+        &mut model.routine_when,
+        &mut model.routine_value,
+        &mut model.routine_sensor,
+        &mut model.routine_device_1,
+        &mut model.routine_action_1,
+        &mut model.routine_device_2,
+        &mut model.routine_action_2,
+    ];
+    for ((field, row, shown), slot) in routine.fields().zip(slots) {
+        *slot = slot_shown(field.node(), row, shown);
+    }
+    model.routine_name = slot("#routine/name", routine.form.field(0));
+    model.routine_message = routine.message.clone();
+    model.routine_cancel = slot("#routine/cancel", &routine.cancel);
+    model.routine_save = slot("#routine/save", &routine.save);
+    model.routine_delete = slot_shown("#routine/delete", &routine.delete, routine.is_edit());
+    model.routine_back = slot("#routine/back", &routine.back);
+    model.routine_choices_title = routine.choices_title.clone();
+    model.routine_choices = list("#routine/choices", &routine.choices);
+    model.routine_choices_scrollbar = scrollbar("#routine/choices-scrollbar", &routine.choices);
 }
 
 /// The weather widget. Before the first message it says so; the chart and the icon keep the

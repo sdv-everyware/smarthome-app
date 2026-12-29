@@ -18,6 +18,8 @@ use binder::binder_impl::IBinderInternal;
 use binder::{BinderFeatures, DeathRecipient, ExceptionCode, IBinder, Interface, Status, StatusCode, Strong, ThreadState};
 use com_everyware_screen::aidl::com::everyware::screen::ICommandSink::ICommandSink;
 use com_everyware_screen::aidl::com::everyware::screen::IScreenLink::{BnScreenLink, IScreenLink};
+use everyware_catalog::automations::Automations;
+use everyware_catalog::automations_service::{AutomationsCommand, AutomationsResult};
 use everyware_catalog::calendar::Agenda;
 use everyware_catalog::calendar_service::{CalendarCommand, CalendarResult};
 use everyware_catalog::matter::MatterDevices;
@@ -63,6 +65,17 @@ pub struct MatterCommandResult {
     pub result: MatterResult,
 }
 
+/// The automations bundle's answer to a command of the screen
+/// (IScreenLink.publishAutomationsResult).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AutomationsCommandResult {
+    /// "run-scene", "presence", "enable", "create", "update", "delete".
+    pub command: String,
+    /// The scene or the routine the command named; 0 for a routine to create and the presence.
+    pub id: u32,
+    pub result: AutomationsResult,
+}
+
 /// The sink the screen's commands go to, with the death recipient that watches it.
 struct Subscriber {
     sink: Strong<dyn ICommandSink>,
@@ -106,6 +119,12 @@ pub fn send_matter_command(command: MatterCommand) -> bool {
 /// false: it did not go out (logged).
 pub fn send_calendar_command(command: CalendarCommand) -> bool {
     send("calendar", &command, |sink, bytes| sink.onCalendarCommand(bytes))
+}
+
+/// Sends a command for the scenes, the routines or the presence to the dashboard bundle; false:
+/// it did not go out (logged).
+pub fn send_automations_command(command: AutomationsCommand) -> bool {
+    send("automations", &command, |sink, bytes| sink.onAutomationsCommand(bytes))
 }
 
 /// Asks for a change of the device's settings; the values come back with publishSettings once
@@ -244,6 +263,19 @@ impl IScreenLink for ScreenLink {
         let result = parse::<MatterResult>(result, "MatterResult")?;
         let message = MatterCommandResult { command: command.to_string(), node_id: node_id as u64, endpoint: endpoint as u32, result };
         self.act(HomeAction::MatterResult(message));
+        Ok(())
+    }
+
+    fn publishAutomations(&self, automations: &[u8]) -> binder::Result<()> {
+        self.check_caller()?;
+        self.act(HomeAction::Automations(parse::<Automations>(automations, "Automations")?));
+        Ok(())
+    }
+
+    fn publishAutomationsResult(&self, command: &str, id: i32, result: &[u8]) -> binder::Result<()> {
+        self.check_caller()?;
+        let result = parse::<AutomationsResult>(result, "AutomationsResult")?;
+        self.act(HomeAction::AutomationsResult(AutomationsCommandResult { command: command.to_string(), id: id as u32, result }));
         Ok(())
     }
 

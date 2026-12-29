@@ -30,8 +30,10 @@ use std::thread;
 use std::time::Duration;
 
 mod actions;
+mod activity;
 mod agenda;
 mod agenda_card;
+mod automations;
 #[cfg(browser)]
 mod browser;
 mod camera;
@@ -43,6 +45,7 @@ mod screen_binder;
 
 mod presenter;
 mod rooms;
+mod routine;
 mod resource_loader;
 mod state;
 mod text_measure;
