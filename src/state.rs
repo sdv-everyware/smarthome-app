@@ -75,6 +75,13 @@ pub struct State {
     pub tabs: Tabs,
     /// The Rooms screen (#rooms, rooms.rs): the devices by room, the chosen room's tiles.
     pub rooms: crate::rooms::Rooms,
+    /// The scenes, the routines and what happened (#automations, automations.rs), and the
+    /// scenes of a room on the Rooms screen.
+    pub automations: crate::automations::Automations,
+    /// The sheet of a routine (#routine, routine.rs), opened by "+ Add" or a routine's row.
+    pub routine: crate::routine::RoutineSheet,
+    /// The sheet of the whole activity log (#activity, activity.rs), opened by "View all".
+    pub activity: crate::activity::ActivitySheet,
     /// The lists' heights, from the design.
     pub heights: ListHeights,
 }
@@ -102,6 +109,9 @@ impl State {
         (self.sizes, self.heights) = (sizes, heights);
         self.agenda.resize(heights.agenda, heights.event_body, &self.prefs.timezone, self.prefs.hour24.value, jiff::Timestamp::now());
         self.prefs.resize_zones(heights.zones);
+        self.automations.resize(heights.routines);
+        self.routine.resize(heights.routine_choices);
+        self.activity.resize(heights.activity);
         // a design with the camera live on its screen: the camera app stays in live video;
         // without it the camera is back to stills, unless its full view is open
         let live = self.sizes.frame("#camera/live-feed").is_some();
@@ -130,6 +140,13 @@ pub struct ListHeights {
     pub device_info: f32,
     /// The time zones (#prefs/zones, in #prefs-content).
     pub zones: f32,
+    /// The routines (#automations/routines, on the Automations screen); 0 in a design without
+    /// that screen (a look with the dashboard alone).
+    pub routines: f32,
+    /// The choices of a routine's field (#routine/choices, in #routine-content); 0 likewise.
+    pub routine_choices: f32,
+    /// The activity log (#activity/list, in #activity-content); 0 likewise.
+    pub activity: f32,
 }
 
 impl ListHeights {
@@ -148,6 +165,9 @@ impl ListHeights {
             wifi: height("#wifi/networks", sizes.part("#wifi-content", "step=networks", "#wifi/networks")),
             device_state: height("#device/state-list", sizes.part("#device-content", "state=default", "#device/state-list")),
             device_info: height("#device/info-list", sizes.part("#device-content", "state=default", "#device/info-list")),
+            routines: sizes.frame("#automations/routines").map_or(0.0, |f| f.height),
+            routine_choices: sizes.part("#routine-content", "state=default", "#routine/choices").map_or(0.0, |f| f.height),
+            activity: sizes.part("#activity-content", "state=default", "#activity/list").map_or(0.0, |f| f.height),
             zones: height("#prefs/zones", sizes.part("#prefs-content", "state=default", "#prefs/zones")),
         }
     }

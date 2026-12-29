@@ -10,7 +10,10 @@ the owner gave the panel write access, Accept, Maybe and Decline on an invitatio
 the account's own event; the agenda's header button opens the calendar's link: Change access and
 Disconnect), the Wi-Fi settings and the settings in sheets, the Rooms tab (the house's
 devices by the room the Matter bundle keeps for each, a tab per room, their tiles with their
-controls: `src/rooms.rs`),
+controls: `src/rooms.rs`), the Automations tab (scenes, routines with their switches and the last
+activity, all kept and run by the automations bundle: `src/automations.rs`; "+ Add" or a routine's
+row opens the sheet where it is made, changed or deleted: `src/routine.rs`; "View all" opens the
+whole activity log: `src/activity.rs`),
 and a game in a dialog: DOOM, run by the doom-app process, its picture in a zone of the dialog
 and the dialog's buttons its keys over it (`src/game.rs`). The status row has the game's button
 only in an image with the game (`ro.everyware.game=true`, set by doom-app's
@@ -23,7 +26,8 @@ house's data comes from the dashboard bundle over binder (`src/screen_binder.rs`
 sheets, the keyboard and the screens on the Library with the kiwi tools of everyware;
 `design/build.sh` builds `design/smarthome.fig`, the document to open in Figma, and the
 `.dcf`; both are in git and change together. The names of the
-layers (`#home/*`, `#device/*`, `#panel/*`, `#wifi/*`, ...) are the contract with `src/ui_model.rs`:
+layers (`#home/*`, `#device/*`, `#panel/*`, `#wifi/*`,
+`#routine/*`, `#activity/*`, ...) are the contract with `src/ui_model.rs`:
 rename both or neither.
 
 ## Looks

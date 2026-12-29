@@ -2,8 +2,8 @@
 # The Smart HOme panel's design, from the designer's export in source/: the component library
 # (ui-lib's components-patch.js), then this app's patches: the Wi-Fi sheet (its content in the
 # library's #sheet), the dashboard's widgets (which use the library), the tabs and the screens
-# Rooms and Automations, the device sheet, the #sheet container with #panel, #prefs, #event and
-# #game (with the game button in the status row), the camera's offline state and full view
+# Rooms and Automations, the device sheet, the #sheet container with #panel, #prefs, #event,
+# #routine, #activity and #game (with the game button in the status row), the camera's offline state and full view
 # (#camera-view) and, for the designer, the sheets as frames with a prototype. Usage, from anywhere:
 #
 #   build.sh            # -> design/smarthome.fig
@@ -33,9 +33,11 @@ rt "$B/steps/4.fig" "$B/steps/5.fig" "$HERE/sheet-patch.js"
 rt "$B/steps/5.fig" "$B/steps/6.fig" "$HERE/panel-patch.js"
 rt "$B/steps/6.fig" "$B/steps/7.fig" "$HERE/prefs-patch.js"
 rt "$B/steps/7.fig" "$B/steps/8.fig" "$HERE/event-patch.js"
-rt "$B/steps/8.fig" "$B/steps/9.fig" "$HERE/game-patch.js"
-rt "$B/steps/9.fig" "$B/steps/10.fig" "$HERE/camera-patch.js"
-rt "$B/steps/10.fig" "$B/smarthome.fig" "$HERE/prototype-patch.js"
+rt "$B/steps/8.fig" "$B/steps/9.fig" "$HERE/routine-patch.js"
+rt "$B/steps/9.fig" "$B/steps/10.fig" "$HERE/activity-patch.js"
+rt "$B/steps/10.fig" "$B/steps/11.fig" "$HERE/game-patch.js"
+rt "$B/steps/11.fig" "$B/steps/12.fig" "$HERE/camera-patch.js"
+rt "$B/steps/12.fig" "$B/smarthome.fig" "$HERE/prototype-patch.js"
 OUT="$HERE/smarthome.fig"
 if [ -f "$OUT" ] && cmp -s <(unzip -p "$OUT") <(unzip -p "$B/smarthome.fig"); then
     echo "built $OUT (the same document: unchanged)"

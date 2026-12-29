@@ -177,6 +177,10 @@ module.exports = function patch(msg, helpers) {
     const sc = copy(homeScenes, c, 0, 0);
     sc.name = '#automations/scenes';
     const grid = kids(key(sc.guid)).find(n => n.name === 'Scene controls');
+    // the cards stay where the design has them, two in a line: harry does not wrap a row (cards 3
+    // and 4 would be beyond its end)
+    grid.stackMode = 'NONE';
+    delete grid.stackWrap;
     kids(key(grid.guid)).filter(n => n.name === 'Scene').forEach((card, i) => {
       const base = `#automations/scene-${i + 1}`;
       card.name = base;
@@ -191,7 +195,10 @@ module.exports = function patch(msg, helpers) {
     ac.name = '#automations/activity';
     const head = kids(key(ac.guid)).find(n => n.name === 'Section heading');
     const viewAll = kids(key(head.guid)).filter(n => n.type === 'TEXT')[1];
-    if (viewAll) viewAll.name = '#automations/activity-all';
+    if (!viewAll) throw new Error('Recent home activity: no "View all"');
+    // its tap area, as high as a finger: a frame over the heading's right end
+    const all = frame(ac, '#automations/activity-all', ac.size.x - 140, 10, 140, 64, { stackPositioning: 'ABSOLUTE' });
+    all.parentIndex.position = '~';
     const list = kids(key(ac.guid)).find(n => n.name === 'Activity list');
     kids(key(list.guid)).filter(n => n.name === 'Home event').forEach((ev, i) => {
       ev.name = `#automations/activity-${i + 1}`;
