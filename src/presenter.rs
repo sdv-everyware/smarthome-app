@@ -5,12 +5,15 @@
 use everyware_catalog::weather::Weather;
 use everyware_ui::symbol::Symbol;
 use customizations::render_customizations::DisplayState;
-use everyware_ui::{list, scrollbar, slot, slot_shown, Component, Meter, Position, ScreenView, Scrolled, TapTarget, Variant};
+use everyware_ui::{animation, list, scrollbar, slot, slot_shown, Component, ComponentItem, Meter, Position, ScreenView, Scrolled, Slot, Slotted, TapTarget, Variant};
+use everyware_ui::tabs::Tabs;
 use crate::devices::DeviceId;
 use crate::weather::{bars, words, Picture};
 use crate::agenda_card::{EventStep, EVENT_EFFECT};
-use crate::state::{PrefsStep, State, PREFS_EFFECT, SCREEN, SCREENS, SCREEN_EFFECT};
+use crate::state::{PrefsStep, State, PREFS_EFFECT, AUDIENCE_SCREEN, SCREEN, SCREENS, SCREEN_EFFECT};
 use everyware_ui::dock::KEYBOARD_DOCK_H;
+use crate::seats::{self, Count, Now, Places};
+use everyware_ui::button::{Button, IconButton, IconButtonKind};
 use crate::ui_model::UiModel;
 use harry::presentation::Presenter;
 
@@ -19,42 +22,27 @@ pub struct UiModelPresenter;
 impl Presenter<State, UiModel> for UiModelPresenter {
     fn present(model: &mut UiModel, state: &State) {
         model.title = "Hello, Smarthome".to_string();
-        model.date = state.clock.date.clone();
-        model.time = state.clock.time_text(state.prefs.hour24.value);
-        model.sec = state.clock.sec_text(state.prefs.hour24.value);
-        model.hours = state.clock.hours_text(state.prefs.hour24.value);
-        model.minutes = state.clock.minutes_text();
+        // What the other tabs show waits behind the Audience and is there again with the first
+        // frame of the way back: a changed text costs harry a walk through the whole screen, seen
+        // or not, and a scene changes many while the dawn moves.
+        if !state.audience_shows() {
+            present_overview(model, state);
+            present_rooms(model, &state.rooms);
+            present_automations(model, state);
+        }
 
-        // dashboard: each control in its slot
+        // the header's and the bottom bar's controls, each in its slot
         let d = &state.dash;
         model.presence = slot("#status/presence", &d.presence);
         model.wifi_indicator = slot("#status/wifi", &d.wifi);
         model.game_button = slot("#status/game", &d.game);
         model.game_button_display = if crate::config::game() { DisplayState::Visible } else { DisplayState::Gone };
-        model.climate_minus = slot("#climate/minus", &d.temp_minus);
-        model.climate_plus = slot("#climate/plus", &d.temp_plus);
-        model.climate_setpoint = format!("{}°", d.setpoint);
-        model.climate_target = format!("Target · {}° indoors", d.setpoint);
-        model.humidity_adjust = slot("#climate/humidity-adjust", &d.humidity_adjust);
-        model.camera_open = slot("#camera/open", &d.open_feed);
-        present_camera(model, state);
-        model.entryway_light = slot("#entryway/light", &d.light);
-        model.entryway_state = if d.light.value { "On" } else { "Off" }.to_string();
-        // the tiles' titles: a device the house named shows that name
-        model.climate_title = state.devices.tile_title(DeviceId::Climate).to_string();
-        model.entryway_title = state.devices.tile_title(DeviceId::Entryway).to_string();
-        model.bedroom_title = state.devices.tile_title(DeviceId::Bedroom).to_string();
-        model.office_title = state.devices.tile_title(DeviceId::OfficeFan).to_string();
-        model.bedroom_dimmer = slot("#bedroom/dimmer", &d.dimmer);
-        model.bedroom_level = format!("{}%", d.dimmer.value.round());
-        model.office_fan = slot("#office/fan", &d.fan);
-        model.office_state = format!("On · {}", d.fan.value());
         model.door_details = slot("#door/details", &d.door_details);
         model.settings = slot("#settings", &d.settings);
         model.talk = slot("#intercom/talk", &d.talk);
 
         // the header's tabs and the screen of the chosen tab, with the screens' effect
-        model.home_tabs = slot("#home/tabs", &state.tabs);
+        model.home_tabs = home_tabs(state);
         let screen = |i: usize| {
             let x = state.sizes.frame(SCREENS[i].1).map_or(0.0, |f| f.x);
             ScreenView::new(state.tabs.screen(i, SCREEN_EFFECT, SCREEN.0), x)
@@ -62,26 +50,8 @@ impl Presenter<State, UiModel> for UiModelPresenter {
         model.overview = screen(0);
         model.rooms = screen(1);
         model.automations = screen(2);
-        present_rooms(model, &state.rooms);
-        present_automations(model, state);
-
-        present_weather(model, state.weather.as_ref(), state.house_link, state.prefs.units.value() == "°F");
-
-        // the agenda (agenda.rs): the days' rows and their scrollbar, how old the agenda is when it is
-        // not fresh; while no calendar is linked the card over them says so, with the setup page's
-        // QR code when there is one and the house's data is linked
-        let agenda = &state.agenda;
-        let now = jiff::Timestamp::now();
-        model.agenda = list("#agenda/list", &agenda.list);
-        model.agenda_scrollbar = scrollbar("#agenda/scrollbar", &agenda.list);
-        model.agenda_status = crate::agenda::status(agenda.agenda.as_ref(), state.house_link, now, &agenda.time_zone(), state.prefs.hour24.value);
-        let card = crate::agenda::link_card(agenda.agenda.as_ref(), state.house_link);
-        model.agenda_link = Meter::new(if card.is_some() { 100.0 } else { 0.0 }, None);
-        model.agenda_qr = card.as_ref().and_then(|c| c.qr.as_ref()).and_then(|_| agenda.qr_picture());
-        let card = card.unwrap_or(crate::agenda::LinkCard { title: String::new(), hint: String::new(), qr: None });
-        model.agenda_link_title = card.title;
-        model.agenda_link_hint = card.hint;
-        model.agenda_account = slot_shown("#agenda/account", &agenda.account, agenda.linked());
+        model.audience = screen(AUDIENCE_SCREEN);
+        present_audience(model, state);
 
         // while the keyboard dock is open the dialogs centre in the screen above it
         let free_height = if state.osk.open() { SCREEN.1 - KEYBOARD_DOCK_H } else { SCREEN.1 };
@@ -112,32 +82,10 @@ impl Presenter<State, UiModel> for UiModelPresenter {
         model.device_card = Position::new(container.card_position(SCREEN, free_height), slide);
         model.device_scrim = Meter::new(device.container.scrim(), slide);
         model.device_scrim_taps = TapTarget(device.container.is_open());
-        model.device_symbol = slot("#device/symbol", &Symbol::new(device.view.symbol));
-        model.device_content = Variant(device.content_variant());
-        model.device_title = device.view.name.clone();
-        model.device_edit = slot("#device/edit", &device.edit);
-        model.device_name = slot("#device/name", device.name_field());
-        model.device_subtitle = device.view.subtitle.clone();
-        model.device_close = slot("#device/close", &device.close);
-        model.device_state = device.view.state.clone();
-        model.device_state_detail = device.view.detail.clone();
-        model.device_state_list = list("#device/state-list", &device.state_list);
-        model.device_state_scrollbar = scrollbar("#device/state-list-scrollbar", &device.state_list);
-        model.device_info_list = list("#device/info-list", &device.info_list);
-        model.device_info_scrollbar = scrollbar("#device/info-list-scrollbar", &device.info_list);
-        model.device_more = slot("#device/more", &device.more);
-        // the device's control: the dashboard's component, shown for the sheet's device only
-        let of = |id: DeviceId| if device.device == id { DisplayState::Visible } else { DisplayState::Gone };
-        model.device_light = slot("#device/light", &state.dash.light);
-        model.device_light_shown = of(DeviceId::Entryway);
-        model.device_dimmer = slot("#device/dimmer", &state.dash.dimmer);
-        model.device_dimmer_shown = of(DeviceId::Bedroom);
-        model.device_fan = slot("#device/fan", &state.dash.fan);
-        model.device_fan_shown = of(DeviceId::OfficeFan);
-        model.device_minus = slot("#device/minus", &state.dash.temp_minus);
-        model.device_minus_shown = of(DeviceId::Climate);
-        model.device_plus = slot("#device/plus", &state.dash.temp_plus);
-        model.device_plus_shown = of(DeviceId::Climate);
+        // behind the Audience as the other tabs: a scene changes what a closed sheet says too
+        if device.container.is_open() || !state.audience_shows() {
+            present_device(model, state);
+        }
 
         #[cfg(browser)]
         present_browser(model, state, free_height);
@@ -226,10 +174,154 @@ impl Presenter<State, UiModel> for UiModelPresenter {
     }
 }
 
+/// The Overview: the clock, the tiles' controls, the weather and the agenda.
+fn present_overview(model: &mut UiModel, state: &State) {
+    model.date = state.clock.date.clone();
+    model.time = state.clock.time_text(state.prefs.hour24.value);
+    model.sec = state.clock.sec_text(state.prefs.hour24.value);
+    model.hours = state.clock.hours_text(state.prefs.hour24.value);
+    model.minutes = state.clock.minutes_text();
+
+    // the tiles: each control in its slot
+    let d = &state.dash;
+    model.climate_minus = slot("#climate/minus", &d.temp_minus);
+    model.climate_plus = slot("#climate/plus", &d.temp_plus);
+    model.climate_setpoint = format!("{}°", d.setpoint);
+    model.climate_target = format!("Target · {}° indoors", d.setpoint);
+    model.humidity_adjust = slot("#climate/humidity-adjust", &d.humidity_adjust);
+    model.camera_open = slot("#camera/open", &d.open_feed);
+    present_camera(model, state);
+    model.entryway_light = slot("#entryway/light", &d.light);
+    model.entryway_state = if d.light.value { "On" } else { "Off" }.to_string();
+    // the tiles' titles: a device the house named shows that name
+    model.climate_title = state.devices.tile_title(DeviceId::Climate).to_string();
+    model.entryway_title = state.devices.tile_title(DeviceId::Entryway).to_string();
+    model.bedroom_title = state.devices.tile_title(DeviceId::Bedroom).to_string();
+    model.office_title = state.devices.tile_title(DeviceId::OfficeFan).to_string();
+    model.bedroom_dimmer = slot("#bedroom/dimmer", &d.dimmer);
+    model.bedroom_level = format!("{}%", d.dimmer.value.round());
+    model.office_fan = slot("#office/fan", &d.fan);
+    model.office_state = format!("On · {}", d.fan.value());
+
+    present_weather(model, state.weather.as_ref(), state.house_link, state.prefs.units.value() == "°F");
+
+    // the agenda (agenda.rs): the days' rows and their scrollbar, how old the agenda is when it is
+    // not fresh; while no calendar is linked the card over them says so, with the setup page's
+    // QR code when there is one and the house's data is linked
+    let agenda = &state.agenda;
+    let now = jiff::Timestamp::now();
+    model.agenda = list("#agenda/list", &agenda.list);
+    model.agenda_scrollbar = scrollbar("#agenda/scrollbar", &agenda.list);
+    model.agenda_status = crate::agenda::status(agenda.agenda.as_ref(), state.house_link, now, &agenda.time_zone(), state.prefs.hour24.value);
+    let card = crate::agenda::link_card(agenda.agenda.as_ref(), state.house_link);
+    model.agenda_link = Meter::new(if card.is_some() { 100.0 } else { 0.0 }, None);
+    model.agenda_qr = card.as_ref().and_then(|c| c.qr.as_ref()).and_then(|_| agenda.qr_picture());
+    let card = card.unwrap_or(crate::agenda::LinkCard { title: String::new(), hint: String::new(), qr: None });
+    model.agenda_link_title = card.title;
+    model.agenda_link_hint = card.hint;
+    model.agenda_account = slot_shown("#agenda/account", &agenda.account, agenda.linked());
+}
+
+/// What the device sheet says and controls.
+fn present_device(model: &mut UiModel, state: &State) {
+    let device = &state.device;
+    model.device_symbol = slot("#device/symbol", &Symbol::new(device.view.symbol));
+    model.device_content = Variant(device.content_variant());
+    model.device_title = device.view.name.clone();
+    model.device_edit = slot("#device/edit", &device.edit);
+    model.device_name = slot("#device/name", device.name_field());
+    model.device_subtitle = device.view.subtitle.clone();
+    model.device_close = slot("#device/close", &device.close);
+    model.device_state = device.view.state.clone();
+    model.device_state_detail = device.view.detail.clone();
+    model.device_state_list = list("#device/state-list", &device.state_list);
+    model.device_state_scrollbar = scrollbar("#device/state-list-scrollbar", &device.state_list);
+    model.device_info_list = list("#device/info-list", &device.info_list);
+    model.device_info_scrollbar = scrollbar("#device/info-list-scrollbar", &device.info_list);
+    model.device_more = slot("#device/more", &device.more);
+    // the device's control: the dashboard's component, shown for the sheet's device only
+    let of = |id: DeviceId| if device.device == id { DisplayState::Visible } else { DisplayState::Gone };
+    model.device_light = slot("#device/light", &state.dash.light);
+    model.device_light_shown = of(DeviceId::Entryway);
+    model.device_dimmer = slot("#device/dimmer", &state.dash.dimmer);
+    model.device_dimmer_shown = of(DeviceId::Bedroom);
+    model.device_fan = slot("#device/fan", &state.dash.fan);
+    model.device_fan_shown = of(DeviceId::OfficeFan);
+    model.device_minus = slot("#device/minus", &state.dash.temp_minus);
+    model.device_minus_shown = of(DeviceId::Climate);
+    model.device_plus = slot("#device/plus", &state.dash.temp_plus);
+    model.device_plus_shown = of(DeviceId::Climate);
+}
+
+/// The header's tabs in their slot, which the design draws for the three tabs of every house: the
+/// bar with the Audience's is wider and lies over the slot's middle.
+fn home_tabs(state: &State) -> Slot {
+    const SLOT: &str = "#home/tabs";
+    if state.tabs.labels.len() <= AUDIENCE_SCREEN {
+        return slot(SLOT, &state.tabs);
+    }
+    tabs_with_audience(state, SLOT, Tabs::SET)
+}
+
+/// The bar of four tabs over the middle of the slot, in the look of `set`.
+fn tabs_with_audience(state: &State, slot: &str, set: &'static str) -> Slot {
+    let tabs = &state.tabs;
+    let width = state.sizes.variant(Tabs::SET, &tabs.variant()).map(|(width, _)| width);
+    let aside = state.sizes.frame("#home/tabs").zip(width).map_or(0.0, |(slot, width)| (slot.width - width) / 2.0);
+    let item = ComponentItem::new(slot, set, tabs.variant()).animation(animation(tabs.transition())).cell(0, aside, 0.0);
+    Slot::new(vec![tabs.parts(item)])
+}
+
+/// The Audience screen, only in a house that has an audience: the count, the connection, the two
+/// scenes, a light for every phone and the sky. Behind another tab it stays as it was, so a phone
+/// that joins there costs no frame.
+fn present_audience(model: &mut UiModel, state: &State) {
+    let audience = &state.audience;
+    let there = state.tabs.labels.len() > AUDIENCE_SCREEN;
+    let variant = Variant(if there { "state=shown" } else { "state=hidden" }.to_string());
+    (model.audience_variant, model.audience_sky_variant) = (variant.clone(), variant);
+    if !there {
+        return model.audience_seats.clear();
+    }
+    let now = Now { lit: audience.lit(state.house_link), day: audience.day(), sky: seats::sky(&state.tabs, AUDIENCE_SCREEN) };
+    model.audience_seats.set(now, || Places::of(&state.sizes));
+    if !state.audience_shows() {
+        return;
+    }
+    // the texts wait for the end of a dawn (Seats::dawning), unless there is nothing live to say
+    let live = audience.live(state.house_link);
+    let wait = model.audience_seats.dawning() && live && model.audience_count.live;
+    if !wait {
+        model.audience_count = Count { text: audience.count(state.house_link), live };
+        model.audience_status = audience.status(state.house_link).to_string();
+        model.audience_seats.labels = audience.buttons.each_ref().map(|button| button.label.clone());
+    }
+    // the components in light ink are sets of the app's design with the library's variants and
+    // parts (design/audience-patch.js); the library has the icon buttons for a dark ground
+    let light = |button: &IconButton| IconButton { kind: IconButtonKind::Scrim, ..button.clone() };
+    let [morning, night] = [0, 1].map(|i| Button { label: model.audience_seats.labels[i].clone(), ..audience.buttons[i].clone() });
+    model.audience_morning = slot_of("#audience/morning", "#audience-button", &morning);
+    model.audience_night = slot_of("#audience/night", "#audience-button", &night);
+    let d = &state.dash;
+    model.audience_tabs = tabs_with_audience(state, "#audience/tabs", "#audience-tabs");
+    model.audience_presence = slot_of("#audience/presence", "#audience-dropdown", &d.presence);
+    model.audience_game = slot("#audience/game", &light(&d.game));
+    model.audience_game_display = model.game_button_display;
+    model.audience_wifi = slot("#audience/wifi", &light(&d.wifi));
+    model.audience_talk = slot("#audience/talk", &d.talk);
+    model.audience_door = slot("#audience/door", &light(&d.door_details));
+    model.audience_settings = slot("#audience/settings", &light(&d.settings));
+}
+
+/// `component` in the slot frame `slot` as `slot()` has it, drawn with the variants of `set`.
+fn slot_of<C: Slotted>(slot: &str, set: &'static str, component: &C) -> Slot {
+    let item = ComponentItem::new(slot, set, component.variant()).animation(animation(component.transition()));
+    Slot::new(vec![component.parts(item)])
+}
+
 /// The Rooms screen: the room tabs while there are two rooms or more, the chosen room's name and
 /// summary, a tile per device; the slots without a device are hidden.
 fn present_rooms(model: &mut UiModel, rooms: &crate::rooms::Rooms) {
-    use everyware_ui::tabs::Tabs;
     use everyware_ui::tile::Tile;
     model.rooms_tabs = match &rooms.tabs {
         Some(tabs) => slot("#rooms/tabs", tabs),

@@ -28,7 +28,7 @@ impl UiEventListener for UiListener {
         // hands the touch on to it (everyware_ui::Input)
         let (gestures, status) = self.input.feed(&event);
         for (node, gesture) in gestures {
-            let _ = self.actions.send(Actions::CustomAction(HomeAction::Gesture(node, gesture)));
+            let _ = self.actions.send(Actions::CustomAction(HomeAction::Gesture(crate::audience::meant(node), gesture)));
         }
         status
     }

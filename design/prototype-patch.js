@@ -29,6 +29,7 @@ const path = require('path');
 let { key, authoring, C, FONT } = {};
 const { STATE_ROWS, DEVICE_ROWS, ROWS } = require(path.join(__dirname, 'sheet-patch.js'));
 const { CONTENT, BEDROOM } = require(path.join(__dirname, 'screens-patch.js'));
+const { DAY } = require(path.join(__dirname, 'audience-pictures.js'));
 
 const ROOT = '#smarthome-root';
 const GAP = 120;
@@ -270,7 +271,9 @@ module.exports = function patch(msg, helpers) {
     const dup = structuredClone(src);
     for (const f of ['guid', 'parentIndex', 'phase', 'transform', 'size', 'type', 'name', 'prototypeInteractions']) delete dup[f];
     const n = A.base(parent, src.type, src.name, x, y, src.size.x, src.size.y, dup);
-    for (const c of kids(key(src.guid))) copy(c, n, c.transform.m02, c.transform.m12);
+    // in their order, which an auto layout puts them in (a patch may have added one in between)
+    const inOrder = kids(key(src.guid)).slice().sort((a, b) => (a.parentIndex.position < b.parentIndex.position ? -1 : 1));
+    for (const c of inOrder) copy(c, n, c.transform.m02, c.transform.m12);
     return n;
   };
   const within = (top, name) => { try { return under(top, name); } catch (e) { return null; } };
@@ -339,10 +342,39 @@ module.exports = function patch(msg, helpers) {
     onTap(frame(screens[2].f, 'hotspot: View all', CONTENT.x + card.transform.m02 + all.transform.m02, CONTENT.y + card.transform.m12 + all.transform.m12, all.size.x, all.size.y), openOverlay(activity.overlay, activity.from));
   }
 
+  // The Audience, a tab of its own flow (only a house with a talk's audience has it): the phones
+  // at night and by day, right of the agenda. Its sky has the header and the bottom bar in light
+  // ink; by day the bar lies on the bright land, where the dashboard's own takes its place. The
+  // two buttons go from one frame to the other.
+  const hall = variantOf('#audience-screen', 'state=shown'), sky = variantOf('#audience-sky', 'state=shown');
+  const aside = (tabsSlot.size.x - variantOf('#tabs', 'tabs=4, state=default').size.x) / 2;
+  // the day's opacities in a variant
+  const daylight = variant => {
+    const inside = n => kids(key(n.guid)).flatMap(c => [c, ...inside(c)]);
+    return inside(variant).filter(n => n.name in DAY).map(n => ({ guidPath: { guids: [n.guid] }, opacity: DAY[n.name] }));
+  };
+  const status4 = under(hall, '#audience/status');
+  const byDay = [...daylight(hall), { guidPath: { guids: [status4.guid] }, textData: { characters: 'Connected · day on every phone', lines: status4.textData.lines } }];
+  let ax = sx + linkFrame.size.x + GAP;
+  const halls = [['night', [], []], ['day', daylight(sky), byDay]].map(([mode, skyOverrides, overrides]) => {
+    const f = frame(page1, `Screen · Audience (${mode})`, ax, belowY, 1920, 1080, { fillPaints: root.fillPaints, frameMaskDisabled: false });
+    ax += 1920 + GAP;
+    A.instance(f, `Screen · Audience (${mode}) sky`, 0, 0, sky, undefined, skyOverrides);
+    if (mode === 'day') copy(bottom, f, bottom.transform.m02, bottom.transform.m12);
+    A.instance(f, `Screen · Audience (${mode}) content`, CONTENT.x, CONTENT.y, hall, undefined, overrides);
+    SCREENS.forEach((t, to) => onTap(frame(f, `hotspot: ${t}`, tabX(to) + aside, tabY, 154, 46), navigate(screens[to].f)));
+    return f;
+  });
+  [['#audience/morning', 1], ['#audience/night', 0]].forEach(([name, to]) => {
+    const b = under(hall, name);
+    onTap(frame(halls[1 - to], `hotspot: ${name}`, CONTENT.x + b.transform.m02, CONTENT.y + b.transform.m12, b.size.x, b.size.y), { ...navigate(halls[to]), transitionDuration: 0.8 });
+  });
+  halls[0].prototypeStartingPoint = { name: 'Audience', description: 'Good morning turns the phones to day, Good night back', position: '"' };
+
   // the flow starts at the Overview frame
   delete root.prototypeStartingPoint;
   ov.prototypeStartingPoint = { name: 'Smart Home', description: 'Tap a tab, the Wi-Fi button, a tile header or an agenda event (Overview), or a device tile (Rooms)', position: '!' };
-  log(`added ${A.count()} nodes: ${SCREENS.length} screen frames and ${3 + DEVICES.length} overlay frames on Page 1, ${ilocal} taps (tabs, Wi-Fi, tile headers, device tiles, hotspots)`);
+  log(`added ${A.count()} nodes: ${SCREENS.length + halls.length} screen frames and ${3 + DEVICES.length} overlay frames on Page 1, ${ilocal} taps (tabs, Wi-Fi, tile headers, device tiles, hotspots)`);
   // The screen's keyboard is over every sheet, as a system keyboard: a sheet added after it
   // (the device sheet with its name field, sheet-patch.js) would draw over the keys. Its layer
   // gets the last place among the root's children ('~~~' sorts after every position the patches

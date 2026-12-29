@@ -78,6 +78,9 @@ pub struct State {
     /// The scenes, the routines and what happened (#automations, automations.rs), and the
     /// scenes of a room on the Rooms screen.
     pub automations: crate::automations::Automations,
+    /// The Audience screen (#audience, audience.rs): a talk's phones as lights; its tab is there
+    /// only while the house has an audience.
+    pub audience: crate::audience::Audience,
     /// The sheet of a routine (#routine, routine.rs), opened by "+ Add" or a routine's row.
     pub routine: crate::routine::RoutineSheet,
     /// The sheet of the whole activity log (#activity, activity.rs), opened by "View all".
@@ -91,7 +94,7 @@ impl State {
     /// design's sizes.
     pub fn new(sizes: Sizes) -> Self {
         let prefs = PrefsSheet { about: about(), timezone: system_time_zone(), ..Default::default() };
-        let mut state = State { prefs, tabs: Tabs::new(SCREENS.map(|(label, _)| label)), ..Default::default() };
+        let mut state = State { prefs, tabs: Tabs::new(tab_labels(false)), ..Default::default() };
         #[cfg(browser)]
         {
             state.panel = Sheet::new(PANEL_LAYOUT);
@@ -99,6 +102,18 @@ impl State {
         state.agenda = crate::agenda_card::AgendaCard::new(0.0, 0.0, agenda_measure(), crate::zones::time_zone);
         state.set_design(sizes);
         state
+    }
+
+    /// The Audience tab comes and goes with the house's audience, in a design that has its screen.
+    /// The chosen tab stays; the Overview takes the place of an Audience that is gone.
+    pub fn follow_audience(&mut self) {
+        let labels = tab_labels(self.audience.configured() && self.sizes.frame(SCREENS[AUDIENCE_SCREEN].1).is_some());
+        crate::audience::set_labels(&mut self.tabs, labels);
+    }
+
+    /// The Audience screen is the one that shows.
+    pub fn audience_shows(&self) -> bool {
+        self.tabs.selected == AUDIENCE_SCREEN
     }
 
     /// Takes a design's sizes: at the start, and when the look changes while the panel runs
@@ -112,6 +127,7 @@ impl State {
         self.automations.resize(heights.routines);
         self.routine.resize(heights.routine_choices);
         self.activity.resize(heights.activity);
+        self.follow_audience();
         // a design with the camera live on its screen: the camera app stays in live video;
         // without it the camera is back to stills, unless its full view is open
         let live = self.sizes.frame("#camera/live-feed").is_some();
@@ -174,7 +190,16 @@ impl ListHeights {
 }
 
 /// The screens behind the header's tabs, in the tabs' order: the label and the screen's node.
-pub const SCREENS: [(&str, &str); 3] = [("Overview", "#overview"), ("Rooms", "#rooms"), ("Automations", "#automations")];
+/// The Audience is the last one: only a house with an audience has it (State::follow_audience).
+pub const SCREENS: [(&str, &str); 4] = [("Overview", "#overview"), ("Rooms", "#rooms"), ("Automations", "#automations"), ("Audience", "#audience")];
+/// The Audience screen's place in SCREENS.
+pub const AUDIENCE_SCREEN: usize = 3;
+
+/// The labels of the header's tabs, with the Audience's or without it.
+fn tab_labels(audience: bool) -> impl ExactSizeIterator<Item = &'static str> {
+    SCREENS[..if audience { SCREENS.len() } else { AUDIENCE_SCREEN }].iter().map(|(label, _)| *label)
+}
+
 /// How the screens change on a tap on a tab (ui-lib screens.rs).
 pub const SCREEN_EFFECT: Effect = Effect::Slide;
 
