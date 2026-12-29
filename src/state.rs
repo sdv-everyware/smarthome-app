@@ -73,6 +73,8 @@ pub struct State {
     pub matter_pending: [Option<std::time::Instant>; 4],
     /// The header's tabs (#home/tabs): which screen the panel shows (SCREENS).
     pub tabs: Tabs,
+    /// The Rooms screen (#rooms, rooms.rs): the devices by room, the chosen room's tiles.
+    pub rooms: crate::rooms::Rooms,
     /// The lists' heights, from the design.
     pub heights: ListHeights,
 }
